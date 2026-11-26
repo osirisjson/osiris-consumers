@@ -1,23 +1,24 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <svg
-   width="150.86852"
-   height="70"
-   viewBox="0 0 150.86852 70"
+   width="27.666536"
+   height="22.133488"
+   viewBox="0 0 27.666536 22.133487"
    role="img"
    aria-labelledby="title desc"
    version="1.1"
    id="svg108"
-   sodipodi:docname="qsfp-port.svg"
+   sodipodi:docname="rj45-port-down.svg"
    inkscape:version="1.4.4 (1:1.4.4+202605061435+dcaf3e7d9e)"
    xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
    xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns:xlink="http://www.w3.org/1999/xlink"
    xmlns="http://www.w3.org/2000/svg"
    xmlns:svg="http://www.w3.org/2000/svg"
    xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
    xmlns:cc="http://creativecommons.org/ns#"
    xmlns:dc="http://purl.org/dc/elements/1.1/">
   <title
-     id="title1">OSIRIS JSON QSFP Port</title>
+     id="title1">OSIRIS JSON RJ45 Port down</title>
   <sodipodi:namedview
      id="namedview108"
      pagecolor="#ffffff"
@@ -27,15 +28,15 @@
      inkscape:pageopacity="0.0"
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#d1d1d1"
-     inkscape:zoom="3.1046702"
-     inkscape:cx="63.452794"
-     inkscape:cy="28.183348"
-     inkscape:window-width="1078"
+     inkscape:zoom="4.3906667"
+     inkscape:cx="-14.462496"
+     inkscape:cy="29.266626"
+     inkscape:window-width="2089"
      inkscape:window-height="1190"
      inkscape:window-x="26"
      inkscape:window-y="23"
      inkscape:window-maximized="0"
-     inkscape:current-layer="g111" />
+     inkscape:current-layer="svg108" />
   <desc
      id="desc">An original flat gray vector front view of a Cisco Nexus 9000 C93180YC-FX chassis with 48 SFP access ports and six QSFP uplink ports.</desc>
   <defs
@@ -173,86 +174,33 @@
          fill="#555D5F"
          id="rect13" />
     </pattern>
+    <linearGradient
+       inkscape:collect="always"
+       xlink:href="#linearGradient3564"
+       id="linearGradient3567"
+       gradientUnits="userSpaceOnUse"
+       gradientTransform="translate(2009.2193,-34.686643)"
+       x1="4764.4902"
+       y1="13025.675"
+       x2="4764.4902"
+       y2="14593.409" />
+    <linearGradient
+       id="linearGradient3564"
+       inkscape:collect="always">
+      <stop
+         style="stop-color:#ffffff;stop-opacity:1;"
+         offset="0"
+         id="stop3564" />
+      <stop
+         style="stop-color:#9b9b9b;stop-opacity:1;"
+         offset="0.50206757"
+         id="stop3566" />
+      <stop
+         style="stop-color:#ffffff;stop-opacity:1;"
+         offset="1"
+         id="stop3565" />
+    </linearGradient>
   </defs>
-  <g
-     id="g111"
-     inkscape:label="QSFP-00"
-     transform="translate(-2311.4523,-416.48545)"
-     style="display:inline">
-    <rect
-       width="170"
-       height="70"
-       rx="5"
-       fill="#6b7274"
-       id="rect112"
-       x="0"
-       y="0"
-       transform="matrix(0.88746182,0,0,1,2311.4523,416.48545)"
-       inkscape:label="port-bg-cage" />
-    <rect
-       x="10"
-       y="51"
-       width="150"
-       height="13"
-       rx="2"
-       fill="#d5d7d6"
-       id="rect115"
-       transform="matrix(0.88746182,0,0,1,2311.4523,416.48545)"
-       inkscape:label="port-bg-indicator"
-       style="display:inline" />
-    <g
-       fill="#525a5c"
-       id="g119"
-       transform="matrix(0.98587986,0,0,1,2309.9879,416.48545)"
-       inkscape:label="port-00-silkscreen">
-      <circle
-         cx="63"
-         cy="57"
-         r="3"
-         id="circle115"
-         inkscape:label="port-00-silkscreen-lane-1" />
-      <circle
-         cx="73"
-         cy="57"
-         r="3"
-         id="circle116"
-         inkscape:label="port-00-silkscreen-lane-2" />
-      <circle
-         cx="83"
-         cy="57"
-         r="3"
-         id="circle117"
-         inkscape:label="port-00-silkscreen-lane-3" />
-      <circle
-         cx="93"
-         cy="57"
-         r="3"
-         id="circle118"
-         inkscape:label="port-00-silkscreen-lane-4" />
-    </g>
-    <rect
-       x="8"
-       y="6"
-       width="154"
-       height="42"
-       rx="3"
-       fill="#202628"
-       id="rect113"
-       transform="matrix(0.88746182,0,0,1,2311.4523,416.48545)"
-       inkscape:label="port-00-cage"
-       style="display:inline" />
-    <rect
-       x="25"
-       y="12"
-       width="120"
-       height="6"
-       rx="3"
-       fill="#50595b"
-       id="rect114"
-       transform="matrix(0.88746182,0,0,1,2311.4523,416.48545)"
-       inkscape:label="port-00-pcb-contacts"
-       style="display:inline;fill:#0d0f0f;fill-opacity:1" />
-  </g>
   <metadata
      id="metadata108">
     <rdf:RDF>
@@ -271,13 +219,105 @@
           </cc:Agent>
         </dc:creator>
         <dc:date>2026-10-30</dc:date>
-        <dc:title>OSIRIS JSON QSFP Port</dc:title>
+        <dc:title>OSIRIS JSON RJ45 Port down</dc:title>
         <dc:rights>
           <cc:Agent>
             <dc:title>https://osirisjson.org/en</dc:title>
           </cc:Agent>
         </dc:rights>
+        <dc:description>OSIRIS JSON RJ45 Port down</dc:description>
       </cc:Work>
     </rdf:RDF>
   </metadata>
+  <g
+     id="g3563-1"
+     inkscape:label="RJ45-00"
+     transform="matrix(-0.01689882,0,0,-0.01689882,127.54646,258.32088)">
+    <rect
+       style="display:inline;fill:#000000;fill-opacity:1;stroke:#a5a5a5;stroke-width:10;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1"
+       id="rect3563-1-3"
+       width="1627.1875"
+       height="1299.7653"
+       x="5915.4673"
+       y="13981.562"
+       ry="49.110779"
+       inkscape:label="port-bg-outer" />
+    <rect
+       style="display:inline;fill:url(#linearGradient3567);stroke:#a5a5a5;stroke-width:10;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1"
+       id="rect3564-1-0"
+       width="1574.271"
+       height="1246.8486"
+       x="5941.9253"
+       y="14008.019"
+       ry="49.110779"
+       inkscape:label="port-bg-inner" />
+    <path
+       fill="#262626"
+       stroke="none"
+       d="m 6968,14058 v 65 c 0,13 10,23 23,23 h 51 c 13,0 23,10 23,23 v 119 c 0,13 11,23 24,23 v 0 0 h 245 c 13,0 24,11 24,23 v 681 c 0,13 -11,23 -24,23 v 0 H 6134 c -13,0 -24,-10 -24,-23 v 0 -681 c 0,-12 11,-23 24,-23 h 251 c 13,0 24,-10 24,-23 v -119 c 0,-13 10,-23 23,-23 h 45 c 13,0 23,-10 23,-23 v -65 z"
+       id="path1052-6"
+       inkscape:label="port-00-cage"
+       style="display:inline;fill:#000000;fill-opacity:1" />
+    <g
+       id="g3560-7"
+       inkscape:label="pins"
+       style="display:inline">
+      <path
+         fill="#856427"
+         stroke="none"
+         d="m 7039,14893 h 61 v 111 h -61 z"
+         id="path1053-8"
+         style="fill:#aa8800"
+         inkscape:label="pins-8" />
+      <path
+         fill="#856427"
+         stroke="none"
+         d="m 6943,14893 h 61 v 111 h -61 z"
+         id="path1054-7"
+         style="fill:#aa8800"
+         inkscape:label="pins-7" />
+      <path
+         fill="#856427"
+         stroke="none"
+         d="m 6752,14893 h 60 v 111 h -60 z"
+         id="path1055-2"
+         style="fill:#aa8800"
+         inkscape:label="pins-6" />
+      <path
+         fill="#856427"
+         stroke="none"
+         d="m 6847,14893 h 61 v 111 h -61 z"
+         id="path1056-5"
+         style="fill:#aa8800"
+         inkscape:label="pins-5" />
+      <path
+         fill="#856427"
+         stroke="none"
+         d="m 6656,14893 h 61 v 111 h -61 z"
+         id="path1057-5"
+         style="fill:#aa8800"
+         inkscape:label="pins-4" />
+      <path
+         fill="#856427"
+         stroke="none"
+         d="m 6560,14893 h 61 v 111 h -61 z"
+         id="path1058-9"
+         style="fill:#aa8800"
+         inkscape:label="pins-3" />
+      <path
+         fill="#856427"
+         stroke="none"
+         d="m 6464,14893 h 61 v 111 h -61 z"
+         id="path1059-8"
+         style="fill:#aa8800"
+         inkscape:label="pins-2" />
+      <path
+         fill="#856427"
+         stroke="none"
+         d="m 6368,14893 h 61 v 111 h -61 z"
+         id="path1060-7"
+         style="fill:#aa8800"
+         inkscape:label="pins-1" />
+    </g>
+  </g>
 </svg>

@@ -28,9 +28,9 @@
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#d1d1d1"
      inkscape:zoom="0.27441667"
-     inkscape:cx="71.059823"
+     inkscape:cx="67.41573"
      inkscape:cy="184.02672"
-     inkscape:window-width="1878"
+     inkscape:window-width="1078"
      inkscape:window-height="1190"
      inkscape:window-x="26"
      inkscape:window-y="23"
@@ -265,7 +265,7 @@
             <dc:title>Tia Zanella - https://skhell.com</dc:title>
           </cc:Agent>
         </dc:creator>
-        <dc:date>2026-10-30</dc:date>
+        <dc:date>2026-11-26</dc:date>
         <dc:title>OSIRIS JSON 1U SWITCH BODY</dc:title>
         <dc:rights>
           <cc:Agent>
@@ -285,7 +285,8 @@
      stroke="#51585b"
      stroke-width="4"
      id="rect22"
-     inkscape:label="chassis-background" />
+     inkscape:label="chassis-background"
+     style="fill:#d9d9d9;fill-opacity:1;stroke:#565656;stroke-opacity:1;stroke-width:2;stroke-dasharray:none" />
   <text
      x="25"
      y="259"
