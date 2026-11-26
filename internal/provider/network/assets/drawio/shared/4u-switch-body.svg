@@ -265,7 +265,7 @@
             <dc:title>Tia Zanella - https://skhell.com</dc:title>
           </cc:Agent>
         </dc:creator>
-        <dc:date>2026-10-30</dc:date>
+        <dc:date>2026-11-26</dc:date>
         <dc:title>OSIRIS JSON 4U SWITCH BODY</dc:title>
         <dc:rights>
           <cc:Agent>
@@ -285,7 +285,8 @@
      stroke="#51585b"
      stroke-width="7.99999"
      id="rect22"
-     inkscape:label="chassis-background" />
+     inkscape:label="chassis-background"
+     style="fill:#d9d9d9;fill-opacity:1;stroke:#565656;stroke-opacity:1;stroke-width:2;stroke-dasharray:none" />
   <text
      x="26.999994"
      y="1071"
