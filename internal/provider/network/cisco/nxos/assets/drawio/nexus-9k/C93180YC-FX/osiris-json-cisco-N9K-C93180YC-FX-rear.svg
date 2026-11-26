@@ -26,9 +26,9 @@
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#d1d1d1"
      inkscape:zoom="1.5523351"
-     inkscape:cx="257.67633"
+     inkscape:cx="257.99842"
      inkscape:cy="189.07"
-     inkscape:window-width="2095"
+     inkscape:window-width="1078"
      inkscape:window-height="1190"
      inkscape:window-x="26"
      inkscape:window-y="23"
@@ -36,7 +36,7 @@
      inkscape:current-layer="power-supply-2-0"
      showguides="true" />
   <title
-     id="title">OSIRIS JSON Cisco Nexus 9000 C93180YC-FX rear chassis</title>
+     id="title">OSIRIS JSON Cisco N9K-C93180YC-FX rear chassis</title>
   <desc
      id="desc">An original flat gray vector rear view with two 500 watt AC power supplies, four hot-swap fan modules, and a management interface block.</desc>
   <defs
@@ -1286,8 +1286,8 @@
     <rdf:RDF>
       <cc:Work
          rdf:about="">
-        <dc:title>OSIRIS JSON Cisco Nexus 9000 C93180YC-FX rear chassis</dc:title>
-        <dc:description>OSIRIS JSON Cisco Nexus 9000 C93180YC-FX flat gray rear chassis</dc:description>
+        <dc:title>OSIRIS JSON Cisco N9K-C93180YC-FX rear chassis</dc:title>
+        <dc:description>OSIRIS JSON Cisco N9K-C93180YC-FX flat gray rear chassis</dc:description>
         <dc:creator>
           <cc:Agent>
             <dc:title>Tia Zanella - https://skhell.com</dc:title>
