@@ -41,8 +41,8 @@ func TestParseExposesKnownFields(t *testing.T) {
 	if doc.Metadata.Generator == nil || doc.Metadata.Generator.Name != "manual" {
 		t.Errorf("Generator = %+v", doc.Metadata.Generator)
 	}
-	if got := len(doc.Topology.Resources); got != 4 {
-		t.Fatalf("resources = %d, want 4", got)
+	if got := len(doc.Topology.Resources); got != 6 {
+		t.Fatalf("resources = %d, want 6", got)
 	}
 	if got := len(doc.Topology.Connections); got != 3 {
 		t.Errorf("connections = %d, want 3", got)

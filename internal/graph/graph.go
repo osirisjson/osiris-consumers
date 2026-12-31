@@ -11,7 +11,7 @@
 //
 // Build runs in time linear in the number of resources, connections,
 // groups, and group-membership entries. It assumes its input already
-// passed canonical validation, but it still records structural
+// passed validation, but it still records structural
 // anomalies (duplicate ids, dangling endpoints, self references, group
 // cycles) defensively rather than trusting that validation ran.
 package graph
@@ -70,7 +70,7 @@ type Graph struct {
 
 // An Edge is one connection rendered as a literal directed edge.
 // Direction is kept exactly as written; an empty Direction means the
-// connection omitted the field (OSIRIS JSON consumers may treat that as
+// connection omitted the field (OSIRIS JSON Consumers may treat that as
 // "bidirectional", but Build does not rewrite it).
 type Edge struct {
 	ConnectionID string

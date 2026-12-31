@@ -15,9 +15,9 @@ import (
 )
 
 // Parsing error categories. ErrUnsupportedMajor is the only one a
-// caller maps to exit code 1 (a document-level fault the canonical
-// validator would also reject); the rest indicate malformed structure
-// reaching a parser that should have seen validated input.
+// caller maps to exit code 1 (a document this build cannot read,
+// whatever the OSIRIS JSON SDK's verdict); the rest indicate malformed
+// structure reaching a parser that should have seen validated input.
 var (
 	// ErrNotObject means the top-level JSON value is not an object.
 	ErrNotObject = errors.New("document: top-level value is not a JSON object")
@@ -29,15 +29,14 @@ var (
 	ErrUnsupportedMajor = errors.New("document: unsupported OSIRIS JSON major version")
 )
 
-// Parse builds a read-only Document from the exact bytes of one JSON
-// value. The bytes are retained verbatim and hashed; callers normally
-// obtain them from Read so the hash matches what the validator saw.
+// Parse builds a read-only Document from the exact input bytes.
+// They are retained verbatim and hashed.
 //
-// Parse assumes the input has already passed canonical validation. It
-// still guards defensively: it requires a top-level object and a "1.x.y"
-// version, and it returns a typed error otherwise. Unknown fields at
-// every level are preserved, and "properties" and "extensions" are kept
-// as raw JSON.
+// Parse assumes the input has already passed OSIRIS JSON SDK validation.
+// It still guards defensively: it requires a top-level object and a
+// "1.x.y" version, and it returns a typed error otherwise. Unknown
+// fields at every level are preserved, and "properties" and
+// "extensions" are kept as raw JSON.
 func Parse(input []byte) (*Document, error) {
 	sum := sha256.Sum256(input)
 

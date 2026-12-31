@@ -11,14 +11,14 @@ import (
 
 	"go.osirisjson.org/consumers/internal/document"
 	"go.osirisjson.org/consumers/internal/graph"
-	"go.osirisjson.org/consumers/internal/validation"
+	"go.osirisjson.org/sdk/validation"
 )
 
 // ctxCheckInterval is how often the element loops poll ctx.Err().
 const ctxCheckInterval = 1024
 
 // Build assembles the Report from a validated document view, the
-// generic graph index over the same document, the validation receipt
+// generic graph index over the same document, the validation report
 // the run used, and Options.
 //
 // It reads these OSIRIS JSON document fields and nothing else:
@@ -35,13 +35,13 @@ const ctxCheckInterval = 1024
 //     and the presence of properties, extensions, and unknown members.
 //
 // The only error Build returns is ctx.Err() on cancellation.
-func Build(ctx context.Context, doc *document.Document, g *graph.Graph, receipt validation.Receipt, opts Options) (*Report, error) {
+func Build(ctx context.Context, doc *document.Document, g *graph.Graph, rep validation.Report, opts Options) (*Report, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
 	r := &Report{
-		Document: buildDocumentInfo(doc, receipt),
+		Document: buildDocumentInfo(doc, rep),
 		Disclosure: Disclosure{
 			Generator:             doc.Metadata.Generator != nil,
 			Scope:                 len(doc.Metadata.Scope) > 0,
@@ -53,6 +53,7 @@ func Build(ctx context.Context, doc *document.Document, g *graph.Graph, receipt 
 
 	r.Providers = buildProviders(g)
 	r.ResourceTypes = countTypes(g.ByType)
+	r.Regions, r.RegionlessResources = countRegions(doc)
 	r.ConnectionTypes = countTypes(g.ConnectionsByType)
 
 	resources, err := buildResources(ctx, doc, g)
@@ -97,17 +98,38 @@ func Build(ctx context.Context, doc *document.Document, g *graph.Graph, receipt 
 	return r, nil
 }
 
-func buildDocumentInfo(doc *document.Document, receipt validation.Receipt) DocumentInfo {
+// countRegions counts every resource by its provider.region, sorted by
+// region, plus the number of resources carrying none.
+func countRegions(doc *document.Document) ([]RegionBreakdown, int) {
+	counts := map[string]int{}
+	none := 0
+	for i := range doc.Topology.Resources {
+		region := doc.Topology.Resources[i].Provider.Region
+		if region == "" {
+			none++
+			continue
+		}
+		counts[region]++
+	}
+	out := make([]RegionBreakdown, 0, len(counts))
+	for region, n := range counts {
+		out = append(out, RegionBreakdown{Region: region, Count: n})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Region < out[j].Region })
+	return out, none
+}
+
+func buildDocumentInfo(doc *document.Document, rep validation.Report) DocumentInfo {
 	info := DocumentInfo{
-		OSIRISVersion:        doc.Version,
+		OSIRISJSONVersion:    doc.Version,
 		Timestamp:            doc.Metadata.Timestamp,
 		InputSHA256:          doc.SHA256(),
-		EngineName:           receipt.EngineName,
-		EngineVersion:        receipt.EngineVersion,
-		Profile:              receipt.Profile,
-		SpecificationVersion: receipt.SpecificationVersion,
-		ErrorCount:           receipt.ErrorCount,
-		WarningCount:         receipt.WarningCount,
+		EngineName:           EngineName,
+		EngineVersion:        rep.EngineVersion,
+		Profile:              string(rep.Profile),
+		SpecificationVersion: rep.Schema.Version,
+		ErrorCount:           rep.Counts.Errors,
+		WarningCount:         rep.Counts.Warnings,
 	}
 	if g := doc.Metadata.Generator; g != nil {
 		info.GeneratorName = g.Name

@@ -22,9 +22,9 @@ const ctxCheckInterval = 1024
 // The only error Build returns is ctx.Err() when the context is
 // cancelled during the pass; every structural problem in the document
 // is reported through Graph.Anomalies instead.
-// Build assumes doc already passed canonical validation, so a returned
-// Graph with a non-empty Anomalies slice means either validation was
-// skipped or the validator and this check disagree.
+// Build assumes doc already passed OSIRIS JSON SDK validation, so a
+// returned Graph with a non-empty Anomalies slice means either
+// validation was skipped or the validator and this check disagree.
 func Build(ctx context.Context, doc *document.Document) (*Graph, error) {
 	if doc == nil {
 		return nil, fmt.Errorf("graph: nil document")

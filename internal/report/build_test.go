@@ -13,7 +13,7 @@ import (
 
 	"go.osirisjson.org/consumers/internal/document"
 	"go.osirisjson.org/consumers/internal/graph"
-	"go.osirisjson.org/consumers/internal/validation"
+	"go.osirisjson.org/sdk/validation"
 )
 
 func build(t *testing.T, rel string, opts Options) (*Report, *document.Document) {
@@ -30,14 +30,11 @@ func build(t *testing.T, rel string, opts Options) (*Report, *document.Document)
 	if err != nil {
 		t.Fatalf("indexing %s: %v", rel, err)
 	}
-	receipt := validation.Receipt{
-		InputSHA256:          doc.SHA256(),
-		EngineName:           validation.PinnedEngineName,
-		EngineVersion:        validation.PinnedEngineVersion,
-		Profile:              validation.DefaultProfile,
-		SpecificationVersion: validation.PinnedSpecVersion,
+	rep := validation.Report{
+		InputSHA256: doc.SHA256(), EngineVersion: "test", Profile: validation.ProfileDefault,
+		Schema: validation.ArtifactIdentity{Version: "1.0"}, Complete: true, Conforms: true,
 	}
-	r, err := Build(context.Background(), doc, g, receipt, opts)
+	r, err := Build(context.Background(), doc, g, rep, opts)
 	if err != nil {
 		t.Fatalf("Build %s: %v", rel, err)
 	}
@@ -213,7 +210,43 @@ func TestBuildCancellation(t *testing.T) {
 	g, _ := graph.Build(context.Background(), doc)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := Build(ctx, doc, g, validation.Receipt{}, Options{}); err == nil {
+	if _, err := Build(ctx, doc, g, validation.Report{}, Options{}); err == nil {
 		t.Fatal("Build returned nil error on a cancelled context")
+	}
+}
+
+// TestBuildRegionsCountEveryResourceEvenWhenBounded: the region
+// breakdown the Snapshot overview restates is a census over every
+// resource, never over the row-bounded Resources list.
+func TestBuildRegionsCountEveryResourceEvenWhenBounded(t *testing.T) {
+	full, doc := build(t, "valid/mixed-provider.json", Options{})
+	bounded, _ := build(t, "valid/mixed-provider.json", Options{MaxRows: 1})
+	total := full.RegionlessResources
+	for _, r := range full.Regions {
+		total += r.Count
+	}
+	if total != len(doc.Topology.Resources) {
+		t.Errorf("regions + regionless = %d, want every resource (%d)", total, len(doc.Topology.Resources))
+	}
+	if len(bounded.Regions) != len(full.Regions) || bounded.RegionlessResources != full.RegionlessResources {
+		t.Errorf("a row bound changed the region census: %+v/%d vs %+v/%d",
+			bounded.Regions, bounded.RegionlessResources, full.Regions, full.RegionlessResources)
+	}
+	for i := 1; i < len(full.Regions); i++ {
+		if full.Regions[i-1].Region >= full.Regions[i].Region {
+			t.Errorf("regions not sorted: %+v", full.Regions)
+		}
+	}
+}
+
+func TestTopResourceTypesOrdersByCountThenType(t *testing.T) {
+	r := &Report{ResourceTypes: []TypeBreakdown{{"b", 2}, {"a", 2}, {"c", 5}, {"d", 1}}}
+	got := r.TopResourceTypes(3)
+	want := []TypeBreakdown{{"c", 5}, {"a", 2}, {"b", 2}}
+	if len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Errorf("TopResourceTypes = %+v, want %+v", got, want)
+	}
+	if len(r.ResourceTypes) != 4 || r.ResourceTypes[0].Type != "b" {
+		t.Errorf("TopResourceTypes must not reorder the model's own ResourceTypes")
 	}
 }

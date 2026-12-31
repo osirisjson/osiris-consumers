@@ -21,7 +21,7 @@ func baseReq(dir, name string) Request {
 	return Request{
 		Dir: dir, Name: name,
 		InputSHA256: "deadbeef", Capability: "report",
-		ConsumerVersion: "test", EngineName: "@osirisjson/cli",
+		ConsumerVersion: "test", EngineName: "OSIRIS JSON SDK",
 		EngineVersion: "0.1.0", Profile: "default",
 	}
 }
