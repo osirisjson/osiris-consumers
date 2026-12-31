@@ -1,3 +1,6 @@
+// This file tests the confirmed-panel draw.io topology of Cisco
+// Catalyst SD-WAN Manager.
+
 package catalystsdwanmanager
 
 import (

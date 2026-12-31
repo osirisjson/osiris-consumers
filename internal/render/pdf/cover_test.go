@@ -125,7 +125,7 @@ func TestCoverOmitsSubjectAndTimestampWhenUnset(t *testing.T) {
 func TestCoverHasNoHeaderOrFooterContent(t *testing.T) {
 	out := render(t, coverDoc(nil))
 	cover := contentStreams(t, out)[0]
-	for _, mustNotContain := range []string{"(c) 2026 https://osirisjson.org", "generator-x v1.2.3", "Page 1 of"} {
+	for _, mustNotContain := range []string{"(c) 2025-2026 https://osirisjson.org", "generator-x v1.2.3", "Page 1 of"} {
 		if strings.Contains(cover, mustNotContain) {
 			t.Errorf("cover page unexpectedly contains %q (that belongs on content pages only)", mustNotContain)
 		}
@@ -141,7 +141,7 @@ func TestContentPagesShowHeaderTitleAndFooterContent(t *testing.T) {
 	page2 := streams[1]
 	for _, want := range []string{
 		"(Cover test report) Tj",                        // header title
-		`(\(c\) 2026 https://osirisjson.org) Tj`,        // footer left - '(' ')' are PDF-escaped
+		`(\(c\) 2025-2026 https://osirisjson.org) Tj`,   // footer left - '(' ')' are PDF-escaped
 		"(generator-x v1.2.3 - purpose: testing) Tj",    // footer right, line 1
 		"(Document created on 2026-10-14T09:30:00Z) Tj", // footer right, line 2 (generation time)
 		"(Page 2 of", // footer right, line 2 (pagination)

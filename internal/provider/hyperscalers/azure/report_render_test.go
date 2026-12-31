@@ -1,3 +1,5 @@
+// This file tests the Microsoft Azure Markdown report.
+
 package azure
 
 import (

@@ -28,8 +28,8 @@ func TestBuildReportModelSite(t *testing.T) {
 	if site.Name != "MXP" {
 		t.Errorf("Name = %q, want MXP", site.Name)
 	}
-	if site.Address != "Example" {
-		t.Errorf("Address = %q", site.Address)
+	if site.Address != "Via Example 1" {
+		t.Errorf("Address = %q, want Via Example 1", site.Address)
 	}
 	if site.City != "MXP" || site.Country != "IT" {
 		t.Errorf("City/Country = %q/%q", site.City, site.Country)
@@ -242,8 +242,7 @@ func TestFormatUptimeSecondsDropsLeadingZeroUnits(t *testing.T) {
 }
 
 func TestPropertyRowsFlattensNestedObjects(t *testing.T) {
-	// The exact shape a real production document reported: a
-	// "hardware" property whose value is itself an object, which used
+	// A "hardware" property whose value is itself an object, which used
 	// to render as one unreadable, fully-escaped JSON blob.
 	raw := json.RawMessage(`{
 		"hardware": {

@@ -1,3 +1,5 @@
+// This file tests the Cisco NX-OS draw.io topology.
+
 package nxos
 
 import (

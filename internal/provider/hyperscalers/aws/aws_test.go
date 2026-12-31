@@ -1,3 +1,7 @@
+// This file tests the Amazon AWS enrichment over the golden documents
+// of the OSIRIS JSON Producer for Amazon AWS: detection, placement,
+// edge labels and icons.
+
 package aws
 
 import (

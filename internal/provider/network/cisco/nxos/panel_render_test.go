@@ -1,3 +1,6 @@
+// This file tests the confirmed Cisco Nexus panel pages: port anchors,
+// port status, identity text and the rear page.
+
 package nxos
 
 import (

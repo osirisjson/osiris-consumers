@@ -1,3 +1,5 @@
+// This file tests how the Microsoft Azure topology page size is chosen.
+
 package azure
 
 import "testing"

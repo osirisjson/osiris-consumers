@@ -1,3 +1,6 @@
+// This file tests which routers have a confirmed panel and when a
+// document gets the confirmed-panel topology.
+
 package catalystsdwanmanager
 
 import (

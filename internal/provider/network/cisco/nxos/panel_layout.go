@@ -16,7 +16,7 @@
 // every time two neighbours needed pushing apart would rarely stay at
 // A3 at all. Compressing down to panelNeighbourMinPitch first (still
 // comfortably readable, just tighter than the preferred
-// panelNeighbourPitch) keeps every real fixture seen so far on a single
+// panelNeighbourPitch) keeps a typical switch on a single
 // A3 page; only a chassis with enough simultaneously active ports that
 // even the minimum pitch cannot fit grows the page, and by how much is
 // then a closed-form calculation, not a search.

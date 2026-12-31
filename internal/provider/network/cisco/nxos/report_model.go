@@ -1,11 +1,12 @@
 // This file builds the format-neutral Cisco NX-OS report model: the
 // switch's own chassis inventory, a port census, the SVI/loopback/
-// management interface inventory, the port-channel (LAG) inventory,
-// the VLAN inventory, the VRF inventory (from the document's groups),
-// a CDP/LLDP-discovered neighbour census, the routing and vPC keepalive
-// protocol peers, and the document's own signature. It is read-only over the generic graph, never re-parsing
-// the document; see report_render.go for the Markdown emission and
-// nxos.go for the Applies trigger this shares.
+// management interface inventory, the port-channel (LAG) inventory, the
+// VLAN inventory, the VRF inventory (from the document's groups), a
+// CDP/LLDP-discovered neighbour census, the routing and vPC keepalive
+// protocol peers, and the document's own signature. It is read-only
+// over the generic graph, never re-parsing the document; see
+// report_render.go for the Markdown emission and nxos.go for the
+// Applies trigger this shares.
 //
 // A single NX-OS document describes exactly one switch, so
 // every enumerable category here is a real per-item table by default;

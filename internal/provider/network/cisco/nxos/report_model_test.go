@@ -1,3 +1,5 @@
+// This file tests the Cisco NX-OS report model.
+
 package nxos
 
 import (

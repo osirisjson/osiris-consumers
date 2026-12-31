@@ -1,3 +1,5 @@
+// This file tests CheckedWriter.
+
 package render
 
 import (

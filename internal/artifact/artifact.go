@@ -97,6 +97,7 @@ type checkedWriter struct {
 	err  error
 }
 
+// Write implements io.Writer.
 func (w *checkedWriter) Write(p []byte) (int, error) {
 	if w.err != nil {
 		return 0, w.err

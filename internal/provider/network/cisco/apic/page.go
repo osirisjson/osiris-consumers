@@ -137,8 +137,8 @@ type podFabricCounts struct {
 	Leafs  int
 }
 
-// fits reports whether every pod in pods has a spine count that fits
-// one row at colWidth (a column's own rendered width, see
+// fitsSpineWidth reports whether every pod in pods has a spine count
+// that fits one row at colWidth (a column's own rendered width, see
 // colRenderWidth), so no pod's spine row would need to wrap.
 func fitsSpineWidth(pods []podFabricCounts, colWidth int) bool {
 	cap := rowCapacity(colWidth, apicIconSize)

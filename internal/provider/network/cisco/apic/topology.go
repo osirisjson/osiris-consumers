@@ -707,13 +707,12 @@ func stringOrAbsent(s string) string {
 }
 
 // emitHeaderAndFooter writes the top-right fabric badge (CISCO ACI
-// FABRIC plus the document's own scope description) and the bottom
-// band (the OSIRIS JSON credit on the left; snapshot timestamp, scope
-// purpose, and OSIRIS JSON Producer version stacked right to left from the right
-// margin), scaled to the actual canvas width canvasW so the band keeps
-// its proportions regardless of how many pod columns the fabric
-// needed.
-// The bottom band sits close to the page's bottom edge
+// FABRIC plus the document's own scope description) and the bottom band
+// (the OSIRIS JSON credit on the left; snapshot timestamp, scope
+// purpose, and OSIRIS JSON Producer version stacked right to left from
+// the right margin), scaled to the actual canvas width canvasW so the
+// band keeps its proportions regardless of how many pod columns the
+// fabric needed. The bottom band sits close to the page's bottom edge
 // (apicFooterBottomMargin, not the wider apicMargin swimlanes use)
 // rather than leaving a large unused strip below it.
 func (r *TopologyRenderer) emitHeaderAndFooter(p *apicPrinter, canvasW, pageH int) {

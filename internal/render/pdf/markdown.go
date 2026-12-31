@@ -53,6 +53,7 @@ type MarkdownNotice struct {
 	Text string
 }
 
+// String describes the notice for a diagnostic line.
 func (n MarkdownNotice) String() string {
 	return fmt.Sprintf("unsupported Markdown construct at line %d, rendered verbatim: %s", n.Line, n.Text)
 }

@@ -1,3 +1,5 @@
+// This file tests the Microsoft Azure draw.io topology.
+
 package azure
 
 import (

@@ -1,3 +1,5 @@
+// This file tests the Markdown escaping of untrusted document text.
+
 package markdown
 
 import (
