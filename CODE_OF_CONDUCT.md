@@ -34,7 +34,7 @@ Please:
 - Be mindful of tone-text is easy to misread specially when conversation
   involve different races, ethnicities, nationalities and cultures
 - Respect differing viewpoints and lived experiences
-- Follow project guidelines (including [CONTRIBUTING](https://docs.osirisjson.org/community/contributing/))
+- Follow project guidelines (including [CONTRIBUTING](https://osirisjson.org/docs/community/contributing/))
 
 ## Unacceptable behavior
 Examples include:

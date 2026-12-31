@@ -290,7 +290,7 @@ func sectionSites(p *sdwanMDPrinter, m ReportModel, _ time.Time) {
 
 // ciscoSDWANDocsURL is this OSIRIS JSON Producer's own OSIRIS JSON
 // documentation page.
-const ciscoSDWANDocsURL = "https://docs.osirisjson.org/osiris-producers/network/cisco"
+const ciscoSDWANDocsURL = "https://osirisjson.org/docs/producers/network/cisco/"
 
 // sectionOutOfScope explains what this curated report does not show,
 // and why.

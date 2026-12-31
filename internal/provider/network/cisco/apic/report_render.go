@@ -557,7 +557,7 @@ func sectionOtherTypes(p *apicMDPrinter, m ReportModel, _ time.Time) {
 
 // ciscoAPICDocsURL is this OSIRIS JSON Producer's own OSIRIS JSON
 // documentation page.
-const ciscoAPICDocsURL = "https://docs.osirisjson.org/osiris-producers/network/cisco/"
+const ciscoAPICDocsURL = "https://osirisjson.org/docs/producers/network/cisco/"
 
 // sectionOutOfScope explains what this curated report does not show,
 // and why: what is curated vs. only counted, where the full per-item

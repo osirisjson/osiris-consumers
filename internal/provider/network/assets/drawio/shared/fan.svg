@@ -193,11 +193,11 @@
          rdf:about="">
         <dc:publisher>
           <cc:Agent>
-            <dc:title>https://osirisjson.org/en</dc:title>
+            <dc:title>https://osirisjson.org/</dc:title>
           </cc:Agent>
         </dc:publisher>
-        <dc:identifier>https://osirisjson.org/en</dc:identifier>
-        <dc:source>https://osirisjson.org/en</dc:source>
+        <dc:identifier>https://osirisjson.org/</dc:identifier>
+        <dc:source>https://osirisjson.org/</dc:source>
         <dc:creator>
           <cc:Agent>
             <dc:title>Tia Zanella - https://skhell.com</dc:title>
@@ -207,7 +207,7 @@
         <dc:title>OSIRIS JSON FAN</dc:title>
         <dc:rights>
           <cc:Agent>
-            <dc:title>https://osirisjson.org/en</dc:title>
+            <dc:title>https://osirisjson.org/</dc:title>
           </cc:Agent>
         </dc:rights>
       </cc:Work>

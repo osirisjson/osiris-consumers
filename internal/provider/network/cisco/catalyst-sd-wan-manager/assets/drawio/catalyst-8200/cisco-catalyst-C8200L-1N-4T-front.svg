@@ -710,16 +710,16 @@
         </dc:creator>
         <dc:rights>
           <cc:Agent>
-            <dc:title>https://osirisjson.org/en</dc:title>
+            <dc:title>https://osirisjson.org/</dc:title>
           </cc:Agent>
         </dc:rights>
         <dc:publisher>
           <cc:Agent>
-            <dc:title>https://osirisjson.org/en</dc:title>
+            <dc:title>https://osirisjson.org/</dc:title>
           </cc:Agent>
         </dc:publisher>
-        <dc:identifier>https://osirisjson.org/en</dc:identifier>
-        <dc:source>https://osirisjson.org/en</dc:source>
+        <dc:identifier>https://osirisjson.org/</dc:identifier>
+        <dc:source>https://osirisjson.org/</dc:source>
         <dc:description>OSIRIS JSON Cisco Catalyst C8200L-1N-4T front chassis</dc:description>
       </cc:Work>
     </rdf:RDF>

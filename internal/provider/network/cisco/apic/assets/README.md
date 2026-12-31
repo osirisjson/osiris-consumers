@@ -108,10 +108,10 @@ Before saving your artwork make sure to add the following metadata:
 | **Title** | `OSIRIS JSON Cisco <MODEL_IN_CAPITAL_LETTERS> <front\|rear> chassis` |
 | **Date** | ISO format: `YYYY-MM-DD` |
 | **Creator** | `Name Surname` (optionally followed by your website) |
-| **Rights** | `https://osirisjson.org/en` |
-| **Publisher** | `https://osirisjson.org/en` |
-| **Identifier** | `https://osirisjson.org/en` |
-| **Source** | `https://osirisjson.org/en` |
+| **Rights** | `https://osirisjson.org/` |
+| **Publisher** | `https://osirisjson.org/` |
+| **Identifier** | `https://osirisjson.org/` |
+| **Source** | `https://osirisjson.org/` |
 | **Description** | A brief technical description of the artwork |
 | **Contributors** | A list of contributors formatted as: `Name Surname` (optionally followed by website) |
 

@@ -171,5 +171,5 @@ Either way, the generic OSIRIS JSON inventory (the format-neutral path of OSIRIS
 
 This is a point-in-time snapshot, not live or historical telemetry: OSIRIS JSON describes topology and inventory state, not a monitoring feed.
 
-Coverage may grow in a future release of the OSIRIS JSON Producer for Cisco NX-OS - see [https\:\/\/docs\.osirisjson\.org\/osiris\-producers\/network\/cisco](https://docs.osirisjson.org/osiris-producers/network/cisco) for what it currently emits.
+Coverage may grow in a future release of the OSIRIS JSON Producer for Cisco NX-OS - see [https\:\/\/osirisjson\.org\/docs\/producers\/network\/cisco\/](https://osirisjson.org/docs/producers/network/cisco/) for what it currently emits.
 

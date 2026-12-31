@@ -1295,16 +1295,16 @@
         </dc:creator>
         <dc:rights>
           <cc:Agent>
-            <dc:title>https://osirisjson.org/en</dc:title>
+            <dc:title>https://osirisjson.org/</dc:title>
           </cc:Agent>
         </dc:rights>
         <dc:publisher>
           <cc:Agent>
-            <dc:title>https://osirisjson.org/en</dc:title>
+            <dc:title>https://osirisjson.org/</dc:title>
           </cc:Agent>
         </dc:publisher>
-        <dc:identifier>https://osirisjson.org/en</dc:identifier>
-        <dc:source>https://osirisjson.org/en</dc:source>
+        <dc:identifier>https://osirisjson.org/</dc:identifier>
+        <dc:source>https://osirisjson.org/</dc:source>
         <dc:date>2026-10-30</dc:date>
       </cc:Work>
     </rdf:RDF>

@@ -214,7 +214,7 @@ func (r *TopologyRenderer) Render(ctx context.Context, w io.Writer) error {
 	placed, contentW, contentH := placeByColumn(visible)
 	page := chooseACPage(contentW, contentH+acFooterGap+acFooterH+acPageMargin)
 
-	p.raw(`<mxfile host="osirisjson-consumer docs.osirisjson.org/osiris-consumers/getting-started">` + "\n")
+	p.raw(`<mxfile host="osirisjson-consumer https://osirisjson.org/docs/consumers/getting-started/">` + "\n")
 	p.raw(`  <diagram id="osirisjson-hpe-arubacentral-topology" name="Topology">` + "\n")
 	p.raw(fmt.Sprintf(
 		`    <mxGraphModel dx="800" dy="600" grid="1" gridSize="10" guides="1" tooltips="1" connect="0" arrows="1" fold="1" page="1" pageScale="1" pageWidth="%d" pageHeight="%d" math="0" shadow="0">`+"\n",

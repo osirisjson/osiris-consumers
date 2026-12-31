@@ -279,7 +279,7 @@ func TestFindURLs(t *testing.T) {
 		want []string
 	}{
 		{"Read more on https://osirisjson.org", []string{"https://osirisjson.org"}},
-		{"docs (https://docs.osirisjson.org/osiris-producers/), then.", []string{"https://docs.osirisjson.org/osiris-producers/"}},
+		{"docs (https://osirisjson.org/docs/producers/getting-started/), then.", []string{"https://osirisjson.org/docs/producers/getting-started/"}},
 		{"see http://example.com. And https://example.org/a?b=1;", []string{"http://example.com", "https://example.org/a?b=1"}},
 		{"no address, just http and https:// alone", nil},
 	} {
@@ -302,7 +302,7 @@ var uriRe = regexp.MustCompile(`/Subtype /Link /Rect \[([0-9. ]+)\] /Border \[0 
 // wraps across lines inside a narrow table cell both become link
 // annotations, each opening the complete address.
 func TestWebAddressesAreClickable(t *testing.T) {
-	long := "https://docs.osirisjson.org/osiris-producers/hyperscalers/microsoft-azure/reference/resources/network"
+	long := "https://osirisjson.org/docs/producers/hyperscalers/microsoft-azure/reference/resources/network"
 	// Every column carries long text, so the Value column is capped and
 	// the address wraps inside its cell; a second, longer address wraps
 	// inside a paragraph.
