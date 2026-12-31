@@ -13,7 +13,7 @@ import (
 
 func TestReportRendererOnRealFixture(t *testing.T) {
 	g := fixture(t)
-	m := BuildReportModel(g, document.Metadata{Timestamp: "2026-09-11T08:26:00Z"}, "deadbeef")
+	m := BuildReportModel(g, document.Metadata{Timestamp: "2026-11-18T12:00:00Z"}, "deadbeef")
 
 	var buf bytes.Buffer
 	r := NewReportRenderer(m, time.Time{}, "cisco-nxos-report.xlsx")
@@ -22,7 +22,7 @@ func TestReportRendererOnRealFixture(t *testing.T) {
 	}
 	out := buf.String()
 
-	if !strings.HasPrefix(out, "# OSIRIS JSON Cisco NX-OS report for TEST-MXP-") {
+	if !strings.HasPrefix(out, "# OSIRIS JSON Cisco NX-OS switch report for LAB\\-N9K01\n") {
 		t.Errorf("unexpected title:\n%s", firstLine(out))
 	}
 	// Ports crosses the .xlsx threshold in this fixture, so the
@@ -34,10 +34,18 @@ func TestReportRendererOnRealFixture(t *testing.T) {
 	if !strings.Contains(out, "cisco-nxos-report.xlsx") {
 		t.Error("report does not name the .xlsx companion file")
 	}
-	// VRFs (4 rows) stays well under the threshold, so it must list
+	// VRFs (13 rows) stays well under the threshold, so it must list
 	// every VRF individually.
 	if !strings.Contains(out, "| management |") {
 		t.Error("VRFs section did not list the management VRF individually")
+	}
+	for _, want := range []string{
+		"No CDP/LLDP-discovered neighbours in this document.",
+		"| bgp\\-neighbor\\:203\\.0\\.113\\.6 |",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report missing %q", want)
+		}
 	}
 	if !strings.Contains(out, "## Out of scope for this report") {
 		t.Error("missing the out-of-scope section")

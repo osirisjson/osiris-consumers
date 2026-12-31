@@ -2,8 +2,8 @@
 // switch's own chassis inventory, a port census, the SVI/loopback/
 // management interface inventory, the port-channel (LAG) inventory,
 // the VLAN inventory, the VRF inventory (from the document's groups),
-// a CDP/LLDP-discovered neighbour census, and the document's own
-// signature. It is read-only over the generic graph, never re-parsing
+// a CDP/LLDP-discovered neighbour census, the routing and vPC keepalive
+// protocol peers, and the document's own signature. It is read-only over the generic graph, never re-parsing
 // the document; see report_render.go for the Markdown emission and
 // nxos.go for the Applies trigger this shares.
 //
@@ -35,6 +35,7 @@ type ReportModel struct {
 	VLANs      VLANSummary
 	VRFs       []VRFInfo
 	Neighbours NeighbourSummary
+	Peers      []PeerInfo
 }
 
 // nxosXLSXRowThreshold is the row count, per enumerable category, that
@@ -42,9 +43,9 @@ type ReportModel struct {
 // we set the default value to 50 raw after that the file is generated.
 const nxosXLSXRowThreshold = 50
 
-// NeedsXLSXCompanion reports whether any of the six enumerable
-// categories (ports, interfaces, LAGs, VLANs, VRFs, neighbours)
-// exceeds nxosXLSXRowThreshold rows. Once true, every one of the six
+// NeedsXLSXCompanion reports whether any of the seven enumerable
+// categories (ports, interfaces, LAGs, VLANs, VRFs, neighbours, peers)
+// exceeds nxosXLSXRowThreshold rows. Once true, every one of the seven
 // gets a full sheet in the companion workbook regardless of its own
 // individual size.
 func (m ReportModel) NeedsXLSXCompanion() bool {
@@ -53,7 +54,8 @@ func (m ReportModel) NeedsXLSXCompanion() bool {
 		len(m.LAGs) > nxosXLSXRowThreshold ||
 		len(m.VLANs.Rows) > nxosXLSXRowThreshold ||
 		len(m.VRFs) > nxosXLSXRowThreshold ||
-		len(m.Neighbours.Rows) > nxosXLSXRowThreshold
+		len(m.Neighbours.Rows) > nxosXLSXRowThreshold ||
+		len(m.Peers) > nxosXLSXRowThreshold
 }
 
 // SignatureInfo is the document's own provenance: the exact input hash
@@ -165,12 +167,21 @@ type NeighbourSummary struct {
 }
 
 // NeighbourInfo is one CDP/LLDP-discovered neighbour resource (see
-// nxos.isExternallyDiscovered), with the local port
+// externalIDs), with the local port
 // topology.connections says it was seen on.
 type NeighbourInfo struct {
 	RemoteSystem, RemotePort, RemoteMgmtAddr string
 	DiscoveredVia                            string
 	LocalPort                                string
+}
+
+// PeerInfo is one session with a protocol peer (see externalIDs): one
+// row per connection, with the connection's own type, state and VRF.
+type PeerInfo struct {
+	Name, Address, RemoteASN string
+	ConnectionType           string
+	Local                    string // the switch or interface the session runs from.
+	State, VRF               string
 }
 
 // KV is one sorted-order key/count pair for a breakdown table.
@@ -192,6 +203,7 @@ func BuildReportModel(g *graph.Graph, md document.Metadata, inputSHA string) Rep
 		VLANs:      buildVLANSummary(g),
 		VRFs:       buildVRFs(g),
 		Neighbours: buildNeighbourSummary(g),
+		Peers:      buildPeers(g),
 	}
 }
 
@@ -561,20 +573,13 @@ func localPortFor(g *graph.Graph, neighbourID string) string {
 }
 
 // buildNeighbourSummary reads every CDP/LLDP-discovered neighbour
-// resource (isExternallyDiscovered) once, sorted by ID, building both
-// the Markdown report's aggregate counts and (for the .xlsx companion)
-// one NeighbourInfo row per neighbour. Not restricted to
-// network.interface: any resource type this producer ever marks
-// externally discovered is counted here.
+// resource (externalIDs) once, sorted by ID, building both the Markdown
+// report's aggregate counts and (for the .xlsx companion) one
+// NeighbourInfo row per neighbour. Not restricted to network.interface:
+// any resource type this OSIRIS JSON Producer ever marks externally
+// discovered is counted here.
 func buildNeighbourSummary(g *graph.Graph) NeighbourSummary {
-	var ids []string
-	for _, id := range g.ResourceIDs {
-		r := g.Resources[id]
-		if r != nil && isExternallyDiscovered(r.Provider.Name) {
-			ids = append(ids, id)
-		}
-	}
-	sort.Strings(ids)
+	ids, _ := externalIDs(g)
 
 	var s NeighbourSummary
 	s.Total = len(ids)
@@ -596,6 +601,44 @@ func buildNeighbourSummary(g *graph.Graph) NeighbourSummary {
 	}
 	s.ByDiscoveredVia = sortedKV(byMethod)
 	return s
+}
+
+// buildPeers lists every session with a protocol peer, by peer ID then
+// in edge-declaration order.
+func buildPeers(g *graph.Graph) []PeerInfo {
+	_, ids := externalIDs(g)
+	var out []PeerInfo
+	for _, id := range ids {
+		r := g.Resources[id]
+		var n struct {
+			RemoteASN      string `json:"remote_asn"`
+			RemoteMgmtAddr string `json:"remote_mgmt_addr"`
+		}
+		_ = json.Unmarshal(r.Properties, &n)
+		for _, idx := range stubEdges(g, id) {
+			e := g.Edges[idx]
+			local := e.Source
+			if local == id {
+				local = e.Target
+			}
+			if lr := g.Resources[local]; lr != nil {
+				local = labelOr(lr.Name, local)
+			}
+			var c struct {
+				State string `json:"state"`
+				VRF   string `json:"vrf"`
+			}
+			if conn := g.Connections[e.ConnectionID]; conn != nil {
+				_ = json.Unmarshal(conn.Properties, &c)
+			}
+			out = append(out, PeerInfo{
+				Name: labelOr(r.Name, id), Address: stringOrAbsent(n.RemoteMgmtAddr),
+				RemoteASN: stringOrAbsent(n.RemoteASN), ConnectionType: stringOrAbsent(e.Type),
+				Local: local, State: stringOrAbsent(c.State), VRF: stringOrAbsent(c.VRF),
+			})
+		}
+	}
+	return out
 }
 
 // sortedByType returns g.ByType[typ], copied and sorted by ID, so

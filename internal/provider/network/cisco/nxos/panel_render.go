@@ -2,13 +2,14 @@
 // diagram page in one .drawio file (FrontPhysical, FrontVLANs, Rear
 // panel_vlans.go), over the switch's front and rear illustrations
 // (using real hand-drawn chassis if available under
-// confirmedPanels variable in panel.go). FrontPhysical and Rear each
-// place one status marker per network.switch.port
-// resource this illustration draws a connector for (panel_ports.go),
-// one draw.io library Cisco19 "l2_switch" icon per CDP/LLDP-discovered
-// neighbour, and one edge per physical.ethernet connection, anchored to
-// the exact pixel position of that port on whichever illustration
-// actually draws it, never a separate synthetic switch icon.
+// confirmedPanels variable in panel.go, else a generated front and
+// rear, panel_generated.go). FrontPhysical and Rear each
+// color the cage of every network.switch.port resource the
+// illustration draws (panel_ports.go), and place one draw.io library
+// Cisco19 "l2_switch" icon per CDP/LLDP-discovered neighbour and one
+// edge per physical.ethernet connection, anchored to the center of
+// that port's cage on whichever illustration actually draws it, never
+// a separate synthetic switch icon.
 // TopologyRenderer.Render dispatches here when confirmedPanels
 // finds an entry for the document's own chassis product ID; a document
 // whose model has no confirmed illustration keeps using topology.go's
@@ -23,21 +24,18 @@
 // breathing room around it, never changes whether it fits.
 //
 // A neighbour's local port is only ever drawn on the one illustration
-// that actually places a connector for it: the 48 SFP and 6 QSFP data
-// ports live on the front panel (frontPortAnchor); mgmt0, the only
-// rear connector any current fixture's connections name, lives on the
-// rear panel's management block (rearPortAnchor) on most
-// devices chassis. A neighbour whose local port neither anchor places
-// gets no edge on either page rather than a guessed position;
-// report_render.go's own tables still list it in full.
-// Every anchor constant is derived once, by hand, from the
-// relevant illustration's own SVG group transform matrices, see each
-// function's doc comment for exactly which numbers came from where.
-// TestPanelPortAnchor and TestRearPortAnchor pin the derived values
-// directly; TestConfirmedPanelTopologyCoversEveryRealFixtureNeighbour
-// proves every local port the real testdata fixture's own
-// physical.ethernet connections name resolves on one page or the
-// other, so no edge in that fixture is silently dropped.
+// that actually places a cage for it: the 48 SFP and 6 QSFP data ports
+// live on the front panel (frontCageKey), mgmt0 on the rear panel's
+// management block (rearCageKeyFor). A neighbour whose local port neither
+// illustration places gets no edge on either page rather than a guessed
+// position; report_render.go's own tables still list it in full.
+//
+// Every anchor is the center of that port's own port-<key>-cage
+// element, composed through the artwork's own transform chain when it
+// is parsed (artwork.Parse), never a hand-derived constant: a
+// redrawn illustration moves its anchors with it. The same parse lets
+// each page show the switch's own model and serial on the chassis and
+// color every cage by its port's observed status (cageFillForStatus).
 package nxos
 
 import (
@@ -47,154 +45,23 @@ import (
 	"strconv"
 	"strings"
 
-	"go.osirisjson.org/consumers/internal/provider/network/assets"
 	"go.osirisjson.org/consumers/internal/render"
 	"go.osirisjson.org/consumers/internal/render/drawio"
+	"go.osirisjson.org/consumers/internal/render/drawio/artwork"
 )
 
-// Front-illustration geometry, in the illustration's own SVG user
-// units (viewBox "0 0 2964 274"). Every constant below is read
-// directly off osiris-json-cisco-N9K-C93180YC-FX-front.svg own group
-// transforms, not estimated, a redrawn illustration needs these
-// re-derived from its own transforms, not guessed.
-const (
-	panelViewW, panelViewH = 2964, 274
-
-	// Each of the three 16-port SFP groups (sfp-port-group-{01,02,03})
-	// places its ports in a fixed 8-column x 2-row grid: column p
-	// (0..7) covers the pair (2p+1, 2p+2), the odd port's glyph
-	// centered at the group's own local y sfpUpperLocalY, the even
-	// port's glyph directly below it at sfpLowerLocalY, pairs
-	// sfpPairStepX apart starting at sfpPairFirstX. Read from a pair's
-	// own two "matrix(a,0,0,d,e,f)" transforms, e.g. port-01's
-	// matrix(0.94594595,0,0,0.92857141,60,474.99999) and port-02's
-	// matrix(-0.94594595,0,0,-0.92857141,130,619.99999): each transforms
-	// a local 74x70 SFP glyph to a 70x65 glyph whose own center sits at
-	// local (95,507.5) and (95,587.5).
-	sfpPairFirstX  = 95.0
-	sfpPairStepX   = 87.142857
-	sfpUpperLocalY = 507.49999
-	sfpLowerLocalY = 587.49999
-
-	// A QSFP cage (one per uplink pair, "QSFP-N-N+1") houses its two
-	// ports stacked vertically, not side by side: the "49/50"
-	// text label's up/down arrows mark which physical slot is which,
-	// but each port's own bezel rect (group "port-49"/"port-51"/
-	// "port-53", each identical to the other cages' own copy) sits
-	// dead center horizontally in the cage and offset vertically
-	// qsfpLocalX is that shared local x (composing the bezel rect's own
-	// transform, e.g. rect113's matrix(0.88746182,0,0,1,2311.4523,
-	// 416.48545), with its parent group's own matrix(1.0295413,0,
-	// 0,0.96595083,-70.455804,16.744095)); qsfpUpperLocalY and
-	// qsfpLowerLocalY are the odd port's (49/51/53) and the even port's
-	// (50/52/54) own bezel-center local y. Confirmed by composing the
-	// full transform chain in a throwaway script against the SVG's own
-	// matrices, not eyeballed, the small round-cornered indicator
-	// triangles ("port-49-indicator" etc.) sit side by side purely as a
-	// label glyph and do not mark the actual connector position.
-	qsfpLocalX      = 2386.9425
-	qsfpUpperLocalY = 445.1292
-	qsfpLowerLocalY = 526.0554
-	qsfpScaleX      = 0.99497967
-	qsfpScaleY      = 0.98595178
-)
-
-// sfpGroupOffset is each of the three 16-port groups' own SVG
-// transform="translate(tx,ty)", read directly off
-// sfp-port-group-{01,02,03}.
-var sfpGroupOffset = [3][2]float64{
-	{0, -410.08231},
-	{740.03239, -410.12709},
-	{1480.0324, -410.12709},
-}
-
-// qsfpGroupOffset is each of the three QSFP cages' own SVG
-// transform="matrix(qsfpScaleX,0,0,qsfpScaleY,tx,ty)", read directly
-// off QSFP-{49-50,51-52,53-54}.
-var qsfpGroupOffset = [3][2]float64{
-	{30.040756, -343.95827},
-	{240.30988, -343.70649},
-	{450.30988, -343.70649},
-}
-
-// panelPortAnchor returns the fractional (0..1) position within the
-// front-panel illustration's own coordinate space where localPort's
-// connector sits, for use as a fixed mxGraph connection point
-// (exitX/exitY) on the embedded panel image, never a separate
-// invisible anchor cell. ok is false for a port name this illustration
-// does not place: an unrecognized interface family, a module/port
-// number this 48+6-port chassis does not have, or mgmt0, the front
-// illustration draws only the 48 SFP and 6 QSFP data ports, mgmt0 lives
-// on the rear management block instead (rearPortAnchor).
-func panelPortAnchor(localPort string) (fx, fy float64, ok bool) {
-	n, ok := ethernetPortNumber(localPort)
-	if !ok {
-		return 0, 0, false
-	}
-	switch {
-	case n >= 1 && n <= 48:
-		g := (n - 1) / 16
-		m := (n-1)%16 + 1
-		p := (m - 1) / 2
-		x := sfpPairFirstX + sfpPairStepX*float64(p) + sfpGroupOffset[g][0]
-		y := sfpGroupOffset[g][1]
-		if m%2 == 1 {
-			y += sfpUpperLocalY
-		} else {
-			y += sfpLowerLocalY
-		}
-		return x / panelViewW, y / panelViewH, true
-	case n >= 49 && n <= 54:
-		q := (n - 49) / 2
-		localY := qsfpUpperLocalY
-		if (n-49)%2 == 1 {
-			localY = qsfpLowerLocalY
-		}
-		x := qsfpScaleX*qsfpLocalX + qsfpGroupOffset[q][0]
-		y := qsfpScaleY*localY + qsfpGroupOffset[q][1]
-		return x / panelViewW, y / panelViewH, true
-	default:
-		return 0, 0, false
-	}
-}
-
-// Rear-illustration geometry, in the same 2964x274 SVG user units the
-// front illustration uses. Read directly off
-// osiris-json-cisco-N9K-C93180YC-FX-rear.svg own group transforms:
-// the "management-block" group's own translate(2590,55), nested inside
-// the whole illustration's outer translate(-18,-23) (combined additive
-// offset (2572,32)), each port glyph (a 110x61 rect, local center
-// (55,30.5)) placed within it by its own
-// matrix(a,0,0,1,e,f) e.g. the "management-port" (mgmt0) transform
-// matrix(0.80088648,0,0,1,179.01867,42.367223).
-const (
-	rearMgmtLocalX, rearMgmtLocalY = 2795.067, 104.867
-)
-
-// rearPortAnchor returns the fractional (0..1) position within the
-// rear-panel illustration's own coordinate space where localPort's
-// connector sits. Only mgmt0 is wired: the rear illustration also
-// draws L1, L2, and console-port glyphs, but no confirmed OSIRIS JSON
-// interface-name convention for them exists yet to match against, so
-// they are left unrecognized (ok=false) rather than guessed, add them
-// here once a real fixture's own connections name them.
-func rearPortAnchor(localPort string) (fx, fy float64, ok bool) {
-	if localPort == "mgmt0" {
-		return rearMgmtLocalX / panelViewW, rearMgmtLocalY / panelViewH, true
-	}
-	return 0, 0, false
-}
-
-// ethernetPortNumber parses "Ethernet1/N" -> N. Only the single-module
-// "Ethernet1/N" form this chassis's single-module configuration uses is
+// ethernetPortNumber parses "Ethernet1/N" (NX-OS) or "eth1/N" (the same
+// front port as ACI names it) -> N. Only this single-module form is
 // recognized; anything else (a different module number, an
 // unrecognized interface family) returns ok=false rather than guessing.
 func ethernetPortNumber(localPort string) (int, bool) {
-	const prefix = "Ethernet1/"
-	if !strings.HasPrefix(localPort, prefix) {
-		return 0, false
+	num, ok := strings.CutPrefix(localPort, "Ethernet1/")
+	if !ok {
+		if num, ok = strings.CutPrefix(localPort, "eth1/"); !ok {
+			return 0, false
+		}
 	}
-	n, err := strconv.Atoi(strings.TrimPrefix(localPort, prefix))
+	n, err := strconv.Atoi(num)
 	if err != nil || n < 1 {
 		return 0, false
 	}
@@ -222,23 +89,42 @@ const (
 	panelRearDiagramID       = "osirisjson-cisco-nxos-panel-rear"
 )
 
-// renderConfirmedPanelPage writes all three panel pages, front
-// physical, front VLANs, then rear, as <diagram> tabs in one .drawio
-// file. panel is the illustration pair TopologyRenderer.Render already
-// resolved for this document's own chassis product ID.
-func (r *TopologyRenderer) renderConfirmedPanelPage(ctx context.Context, w io.Writer, panel ConfirmedPanel) error {
+// panelSet is the illustration set the panel pages draw: a confirmed
+// model's own front artwork or a generated front (generatedPanel), and
+// a confirmed model's own rear artwork or a generated rear
+// (generatedRearPanel). frontKey maps a port name to its front cage key.
+// labelPrefix and rearLabelPrefix lead the front and rear chassis labels
+// (generatedLabelPrefix on a generated illustration, empty on a
+// confirmed one).
+type panelSet struct {
+	front, rear                  *artwork.Artwork
+	frontKey                     func(localPort string) (string, bool)
+	labelPrefix, rearLabelPrefix string
+}
+
+// renderPanelPages writes the panel pages, front physical, front
+// VLANs, then rear, as <diagram> tabs in one .drawio file. set is the
+// illustration set TopologyRenderer.Render already resolved for this
+// document's own chassis.
+func (r *TopologyRenderer) renderPanelPages(ctx context.Context, w io.Writer, set panelSet) error {
 	cw := render.NewCheckedWriter(w)
 	p := &nxosPrinter{w: cw}
 
+	frontAnchor := anchorFunc(set.front, set.frontKey)
+	frontIcon := r.renderArtwork(set.front, set.frontKey, set.labelPrefix)
+
 	p.raw(`<mxfile host="osirisjson-consumer docs.osirisjson.org/osiris-consumers/getting-started">` + "\n")
 
-	if err := r.renderPanelDiagram(ctx, p, panelDiagramID, "FrontPhysical", panel.Front, panelPortAnchor); err != nil {
+	if err := r.renderPanelDiagram(ctx, p, panelDiagramID, "FrontPhysical", frontIcon, frontAnchor); err != nil {
 		return err
 	}
-	if err := r.renderVLANDiagram(ctx, p, panelFrontVLANsDiagramID, "FrontVLANs", panel.Front, panelPortAnchor); err != nil {
+	if err := r.renderVLANDiagram(ctx, p, panelFrontVLANsDiagramID, "FrontVLANs", frontIcon, frontAnchor); err != nil {
 		return err
 	}
-	if err := r.renderPanelDiagram(ctx, p, panelRearDiagramID, "Rear", panel.Rear, rearPortAnchor); err != nil {
+	rearKey := rearCageKeyFor(set.rear, r.panelNeighbours)
+	rearAnchor := anchorFunc(set.rear, rearKey)
+	rearIcon := r.renderArtwork(set.rear, rearKey, set.rearLabelPrefix)
+	if err := r.renderPanelDiagram(ctx, p, panelRearDiagramID, "Rear", rearIcon, rearAnchor); err != nil {
 		return err
 	}
 
@@ -246,8 +132,48 @@ func (r *TopologyRenderer) renderConfirmedPanelPage(ctx context.Context, w io.Wr
 	return cw.Err()
 }
 
+// panelImage is one rendered illustration ready to place: its draw.io
+// image style (connection points included) and intrinsic size.
+type panelImage struct {
+	Style         string
+	Width, Height float64
+}
+
+// renderArtwork renders art for this document: the chassis model and
+// serial text set from the switch's own properties.model and
+// properties.serial_number in capital letters (empty when the document
+// carries none, never the artwork's own placeholder), the model led by
+// labelPrefix (generatedLabelPrefix on a generated panel), and every cage
+// keyOf resolves for a network.switch.port resource colored by that
+// port's status. The image keeps a connection point on every cage, so
+// a person editing the diagram can snap a new edge onto a real port.
+func (r *TopologyRenderer) renderArtwork(art *artwork.Artwork, keyOf func(string) (string, bool), labelPrefix string) panelImage {
+	fills := map[string]string{}
+	for _, port := range r.panelPorts {
+		if key, ok := keyOf(port.LocalPort); ok {
+			fills[key] = cageFillForStatus(port.Status)
+		}
+	}
+	texts := map[string]string{
+		modelLabelLayer:  labelPrefix + strings.ToUpper(presentOrEmpty(r.switchInfo.Model)),
+		modelSerialLayer: strings.ToUpper(presentOrEmpty(r.switchInfo.Serial)),
+	}
+	w, h := art.Size()
+	return panelImage{Style: artwork.ImageStyle(art.Render(texts, fills), art.ConnectionPoints()), Width: w, Height: h}
+}
+
+// presentOrEmpty maps stringOrAbsent's "(absent)" back to "", so the
+// chassis text is left blank rather than printing the marker on the
+// artwork.
+func presentOrEmpty(s string) string {
+	if s == "(absent)" {
+		return ""
+	}
+	return s
+}
+
 // panelAnchorFunc resolves a local port name to its fractional position
-// on one illustration, panelPortAnchor or rearPortAnchor.
+// on one illustration (anchorFunc).
 type panelAnchorFunc func(localPort string) (fx, fy float64, ok bool)
 
 // panelDiagramOpen and panelDiagramClose write the <diagram>/
@@ -270,15 +196,13 @@ func panelDiagramClose(p *nxosPrinter) {
 }
 
 // emitPanelBase writes the page shell every confirmed-panel diagram
-// shares: the logo, the footer band, the switch identity block, the
-// panel illustration itself centered on page, and one status marker
-// per network.switch.port resource this illustration draws a
-// connector for, not only the CDP/LLDP-discovered subset, so a reader
-// sees every port's own observed state at a glance (panel_ports.go).
+// shares: the logo, the footer band, the switch identity block, and the
+// panel illustration itself centered on page, already carrying every
+// port's status color in its own cages (renderArtwork).
 // Returns the panel image's own cell id and placed geometry, for the
 // caller's own page-specific content (physical neighbours, or VLAN
 // badges) to anchor against.
-func (r *TopologyRenderer) emitPanelBase(ctx context.Context, p *nxosPrinter, page PageInfo, icon assets.Icon, anchor panelAnchorFunc) (panelID string, panelX, panelY, panelW, panelH int, err error) {
+func (r *TopologyRenderer) emitPanelBase(ctx context.Context, p *nxosPrinter, page PageInfo, icon panelImage) (panelID string, panelX, panelY, panelW, panelH int, err error) {
 	p.cell("logo", "1", drawio.LogoStyle, "", nxosLogoX, nxosLogoY, drawio.LogoIntrinsicW, drawio.LogoIntrinsicH)
 	r.emitFooter(p, page.Width, page.Height)
 	p.textCell("switch-identity", switchIdentityStyle, drawio.Attr(switchIdentityValue(r.switchInfo)),
@@ -294,28 +218,8 @@ func (r *TopologyRenderer) emitPanelBase(ctx context.Context, p *nxosPrinter, pa
 	panelY = (page.Height - panelH) / 2
 
 	panelID = "panel-image"
-	p.cell(panelID, "1", panelImageStyle(icon.DataURI), "", panelX, panelY, panelW, panelH)
+	p.cell(panelID, "1", icon.Style, "", panelX, panelY, panelW, panelH)
 
-	if err = ctx.Err(); err != nil {
-		return "", 0, 0, 0, 0, err
-	}
-
-	markerIndex := 0
-	for _, port := range r.panelPorts {
-		fx, fy, ok := anchor(port.LocalPort)
-		if !ok {
-			continue
-		}
-		x := panelX + int(fx*float64(panelW)) - portMarkerSize/2
-		y := panelY + int(fy*float64(panelH)) - portMarkerSize/2
-		p.cell("m"+strconv.Itoa(markerIndex), "1", portMarkerStyleForStatus(port.Status), "", x, y, portMarkerSize, portMarkerSize)
-		markerIndex++
-		if markerIndex%1024 == 0 {
-			if err = ctx.Err(); err != nil {
-				return "", 0, 0, 0, 0, err
-			}
-		}
-	}
 	return panelID, panelX, panelY, panelW, panelH, ctx.Err()
 }
 
@@ -325,7 +229,7 @@ func (r *TopologyRenderer) emitPanelBase(ctx context.Context, p *nxosPrinter, pa
 // anchor resolves on this illustration (skipping any that belong on
 // the other page), placed by placePanelNeighbours, and one edge each,
 // anchored to that port's exact position.
-func (r *TopologyRenderer) renderPanelDiagram(ctx context.Context, p *nxosPrinter, diagramID, name string, icon assets.Icon, anchor panelAnchorFunc) error {
+func (r *TopologyRenderer) renderPanelDiagram(ctx context.Context, p *nxosPrinter, diagramID, name string, icon panelImage, anchor panelAnchorFunc) error {
 	var neighbours []panelNeighbour
 	for _, n := range r.panelNeighbours {
 		if _, _, ok := anchor(n.LocalPort); ok {
@@ -336,7 +240,7 @@ func (r *TopologyRenderer) renderPanelDiagram(ctx context.Context, p *nxosPrinte
 
 	panelDiagramOpen(p, diagramID, name, page)
 
-	panelID, panelX, panelY, panelW, panelH, err := r.emitPanelBase(ctx, p, page, icon, anchor)
+	panelID, panelX, panelY, panelW, panelH, err := r.emitPanelBase(ctx, p, page, icon)
 	if err != nil {
 		return err
 	}
@@ -455,12 +359,6 @@ func panelEdgeLabel(n panelNeighbour) string {
 	return b.String()
 }
 
-// panelImageStyle mirrors drawio.LogoStyle's own shape=image
-// convention for an embedded panel illustration.
-func panelImageStyle(dataURI string) string {
-	return "shape=image;verticalLabelPosition=bottom;labelBackgroundColor=default;verticalAlign=top;aspect=fixed;imageAspect=0;editableCssRules=.*;image=" + dataURI + ";"
-}
-
 // Switch identity block geometry: a right-aligned text block in the top
 // right corner of both panel pages, clear of the logo (top left) and
 // never overlapping the panel image or neighbour row below it.
@@ -520,18 +418,6 @@ const neighbourLabelStyle = "text;html=1;whiteSpace=wrap;strokeColor=none;fillCo
 // shorter declared height, it simply renders past it, so a label
 // needing more lines than this still displays in full.
 const panelNeighbourLabelH = 60
-
-// portMarkerSize draws a small, high-contrast dot at every port's exact
-// position on the panel illustration, so a port is identifiable at a
-// glance rather than only by tracing a thin line into a ~30px glyph.
-// portMarkerStyle is the neutral fallback color (panel_ports.go's
-// portMarkerStyleForStatus): a network.switch.port resource whose own
-// Status is neither "active" nor "inactive" gets this marker rather
-// than a guessed green or red.
-const (
-	portMarkerSize  = 12
-	portMarkerStyle = "ellipse;whiteSpace=wrap;html=1;fillColor=#ff8000;strokeColor=#802900;strokeWidth=2;"
-)
 
 // panelEdgeStyle is every confirmed-panel physical connectivity edge: a
 // straight line (never orthogonal, the panel's own ports and

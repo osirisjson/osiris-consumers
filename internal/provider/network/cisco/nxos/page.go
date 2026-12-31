@@ -1,11 +1,11 @@
 // This file chooses the draw.io page size for the Cisco NX-OS device
 // connectivity topology, mirroring internal/render/drawio/page.go's
-// never-clip, ISO-climb-then-custom policy, climb the ISO 216
-// landscape series until the content fits, fall back to a custom
-// landscape page above A0, since Cisco NX-OS OSIRIS JSON producer emit
-// one document per device the climb start at A4 landscape, the same
-// starting point internal/provider/network/hpe/arubacentral uses: this
-// page's single-switch layout plus its metadata footer.
+// never-clip, ISO-climb-then-custom policy, climb the ISO 216 landscape
+// series until the content fits, fall back to a custom landscape page
+// above A0, since Cisco NX-OS OSIRIS JSON Producer emit one document
+// per device the climb start at A4 landscape, the same starting point
+// internal/provider/network/hpe/arubacentral uses: this page's
+// single-switch layout plus its metadata footer.
 package nxos
 
 import "math"

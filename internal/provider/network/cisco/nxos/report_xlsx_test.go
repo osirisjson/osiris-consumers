@@ -30,7 +30,7 @@ func TestBuildXLSXSheetsCoversEverySheet(t *testing.T) {
 	g := fixture(t)
 	m := BuildReportModel(g, document.Metadata{}, "deadbeef")
 	sheets := buildXLSXSheets(m)
-	want := []string{"Ports", "Interfaces", "Port-channels", "VLANs", "VRFs", "Neighbours"}
+	want := []string{"Ports", "Interfaces", "Port-channels", "VLANs", "VRFs", "Neighbours", "Protocol peers"}
 	if len(sheets) != len(want) {
 		t.Fatalf("len(sheets) = %d, want %d", len(sheets), len(want))
 	}

@@ -50,6 +50,7 @@ func buildXLSXSheets(m ReportModel) []xlsx.Sheet {
 		vlansSheet(m.VLANs.Rows),
 		vrfsSheet(m.VRFs),
 		neighboursSheet(m.Neighbours.Rows),
+		peersSheet(m.Peers),
 	}
 }
 
@@ -115,6 +116,17 @@ func neighboursSheet(rows []NeighbourInfo) xlsx.Sheet {
 	}
 	for _, n := range rows {
 		s.Rows = append(s.Rows, []string{n.RemoteSystem, n.RemotePort, n.RemoteMgmtAddr, n.DiscoveredVia, n.LocalPort})
+	}
+	return s
+}
+
+func peersSheet(rows []PeerInfo) xlsx.Sheet {
+	s := xlsx.Sheet{
+		Name:   "Protocol peers",
+		Header: []string{"Peer", "Address", "Remote AS", "Connection type", "Local", "State", "VRF"},
+	}
+	for _, e := range rows {
+		s.Rows = append(s.Rows, []string{e.Name, e.Address, e.RemoteASN, e.ConnectionType, e.Local, e.State, e.VRF})
 	}
 	return s
 }

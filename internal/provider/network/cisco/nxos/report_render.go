@@ -21,7 +21,7 @@ import (
 )
 
 // nxosReportTOC is every H2 heading this renderer writes, in emission
-// order (see markdown.TableOfContents' doc comment). Signature has no
+// order (see markdown.TableOfContent's doc comment). Signature has no
 // heading of its own (it goes straight under the title) and so is not
 // listed here.
 var nxosReportTOC = []string{
@@ -32,6 +32,7 @@ var nxosReportTOC = []string{
 	"VLANs",
 	"VRFs",
 	"Discovered neighbours",
+	"Protocol peers",
 	"Out of scope for this report",
 }
 
@@ -89,6 +90,7 @@ func (r *ReportRenderer) Render(ctx context.Context, w io.Writer) error {
 		sectionVLANs,
 		sectionVRFs,
 		sectionNeighbours,
+		sectionPeers,
 		sectionOutOfScope,
 	} {
 		if err := ctx.Err(); err != nil {
@@ -111,9 +113,9 @@ func sectionSignature(p *nxosMDPrinter, m ReportModel, artifact time.Time) {
 		p.linef("| Report generated | %s |", artifact.Format(time.RFC3339))
 	}
 	p.linef("| Snapshot timestamp | %s |", markdown.TableCell(s.Timestamp))
-	p.linef("| Generator name | %s |", markdown.TableCell(s.GeneratorName))
-	p.linef("| Generator version | %s |", markdown.TableCell(s.GeneratorVersion))
-	p.linef("| Generator URL | %s |", generatorURLCell(s.GeneratorURL))
+	p.linef("| OSIRIS JSON Producer | %s |", markdown.TableCell(s.GeneratorName))
+	p.linef("| OSIRIS JSON Producer version | %s |", markdown.TableCell(s.GeneratorVersion))
+	p.linef("| OSIRIS JSON Producer URL | %s |", generatorURLCell(s.GeneratorURL))
 	p.linef("| Scope name | %s |", markdown.TableCell(s.ScopeName))
 	p.linef("| Scope description | %s |", markdown.TableCell(s.ScopeDescription))
 	p.linef("| Scope purpose | %s |", markdown.TableCell(s.ScopePurpose))
@@ -379,8 +381,41 @@ func sectionNeighbours(p *nxosMDPrinter, m ReportModel, _ time.Time) {
 	}
 }
 
-// ciscoNXOSDocsURL is this producer's own OSIRIS JSON documentation
-// page.
+// sectionPeers lists every BGP, OSPF, or vPC keepalive session
+// individually, apart from the discovered neighbours: a session is not
+// evidence of a cable. Above the threshold the rows live in the .xlsx
+// companion.
+func sectionPeers(p *nxosMDPrinter, m ReportModel, _ time.Time) {
+	p.line("## Protocol peers")
+	p.blank()
+	if len(m.Peers) == 0 {
+		p.line("No protocol peers in this document.")
+		p.blank()
+		return
+	}
+	p.linef("%d session(s) with a peer this snapshot references but does not inventory. A session is not evidence of "+
+		"a direct physical link.", len(m.Peers))
+	p.blank()
+	if note := xlsxInviteNote(p, m, "protocol peer list"); note != "" {
+		p.line(note)
+		p.blank()
+	}
+	if len(m.Peers) > nxosXLSXRowThreshold {
+		return
+	}
+	p.line("| Peer | Address | Remote AS | Connection type | Local | State | VRF |")
+	p.line("| --- | --- | --- | --- | --- | --- | --- |")
+	for _, e := range m.Peers {
+		p.linef("| %s | %s | %s | %s | %s | %s | %s |",
+			markdown.TableCell(e.Name), markdown.TableCell(e.Address), markdown.TableCell(e.RemoteASN),
+			markdown.TableCell(e.ConnectionType), markdown.TableCell(e.Local), markdown.TableCell(e.State),
+			markdown.TableCell(e.VRF))
+	}
+	p.blank()
+}
+
+// ciscoNXOSDocsURL is this OSIRIS JSON Producer's own OSIRIS JSON
+// documentation page.
 const ciscoNXOSDocsURL = "https://docs.osirisjson.org/osiris-producers/network/cisco"
 
 // sectionOutOfScope explains what this curated report does not show,
@@ -389,7 +424,7 @@ func sectionOutOfScope(p *nxosMDPrinter, m ReportModel, _ time.Time) {
 	p.line("## Out of scope for this report")
 	p.blank()
 	p.line("This report curates the switch's own chassis inventory, port and interface census, port-channel and " +
-		"VLAN inventory, VRF inventory, and CDP/LLDP-discovered neighbour census. Above a certain size, ports, " +
+		"VLAN inventory, VRF inventory, CDP/LLDP-discovered neighbour census, and protocol peers. Above a certain size, ports, " +
 		"interfaces, VLANs, and neighbours move to aggregate counts only in this Markdown file.")
 	p.blank()
 	if m.NeedsXLSXCompanion() {
@@ -402,14 +437,14 @@ func sectionOutOfScope(p *nxosMDPrinter, m ReportModel, _ time.Time) {
 			"of this Markdown file.")
 	}
 	p.blank()
-	p.line("Either way, the generic OSIRIS JSON inventory (this consumer's format-neutral path) represents " +
+	p.line("Either way, the generic OSIRIS JSON inventory (the format-neutral path of OSIRIS JSON Consumers) represents " +
 		"every resource, connection, and group with no semantic loss, for anything neither this report nor its " +
 		"spreadsheet covers.")
 	p.blank()
 	p.line("This is a point-in-time snapshot, not live or historical telemetry: OSIRIS JSON describes topology " +
 		"and inventory state, not a monitoring feed.")
 	p.blank()
-	p.line("Coverage may grow in a future release of the Cisco NX-OS producer - see " +
+	p.line("Coverage may grow in a future release of the OSIRIS JSON Producer for Cisco NX-OS - see " +
 		markdown.Link(ciscoNXOSDocsURL, ciscoNXOSDocsURL) + " for what it currently emits.")
 	p.blank()
 }

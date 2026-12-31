@@ -10,38 +10,45 @@ func TestBuildReportModelOnRealFixture(t *testing.T) {
 	g := fixture(t)
 	m := BuildReportModel(g, document.Metadata{}, "deadbeef")
 
-	if m.Switch.Name != "TEST-MXP-SW23" {
-		t.Errorf("Switch.Name = %q, want TEST-MXP-SW23", m.Switch.Name)
+	if m.Switch.Name != "LAB-N9K01" {
+		t.Errorf("Switch.Name = %q, want LAB-N9K01", m.Switch.Name)
 	}
-	if m.Switch.ChassisProductID != "N9K-C93180YC-FX" {
-		t.Errorf("Switch.ChassisProductID = %q, want N9K-C93180YC-FX", m.Switch.ChassisProductID)
+	if m.Switch.ChassisProductID != "N9K-C9300v" {
+		t.Errorf("Switch.ChassisProductID = %q, want N9K-C9300v", m.Switch.ChassisProductID)
 	}
-	if m.Switch.ManagementIP != "192.0.2.22" {
-		t.Errorf("Switch.ManagementIP = %q, want 192.0.2.22", m.Switch.ManagementIP)
+	if m.Switch.ManagementIP != "203.0.113.200" {
+		t.Errorf("Switch.ManagementIP = %q, want 203.0.113.200", m.Switch.ManagementIP)
 	}
 
 	// Known counts for this fixture, cross-checked against
-	// internal/graph's own producer-fixture test.
-	if m.Ports.Total != 55 {
-		t.Errorf("Ports.Total = %d, want 55", m.Ports.Total)
+	// internal/graph's own OSIRIS JSON Producer fixture test.
+	if m.Ports.Total != 65 {
+		t.Errorf("Ports.Total = %d, want 65", m.Ports.Total)
 	}
-	if len(m.Ports.Rows) != 55 {
-		t.Errorf("len(Ports.Rows) = %d, want 55", len(m.Ports.Rows))
+	if len(m.Ports.Rows) != 65 {
+		t.Errorf("len(Ports.Rows) = %d, want 65", len(m.Ports.Rows))
 	}
-	if m.Interfaces.Total != 37 {
-		t.Errorf("Interfaces.Total = %d, want 37", m.Interfaces.Total)
+	if m.Interfaces.Total != 32 {
+		t.Errorf("Interfaces.Total = %d, want 32", m.Interfaces.Total)
 	}
-	if len(m.LAGs) != 3 {
-		t.Errorf("len(LAGs) = %d, want 3", len(m.LAGs))
+	if len(m.LAGs) != 0 {
+		t.Errorf("len(LAGs) = %d, want 0", len(m.LAGs))
 	}
-	if m.VLANs.Total != 31 {
-		t.Errorf("VLANs.Total = %d, want 31", m.VLANs.Total)
+	if m.VLANs.Total != 21 {
+		t.Errorf("VLANs.Total = %d, want 21", m.VLANs.Total)
 	}
-	if len(m.VRFs) != 4 {
-		t.Errorf("len(VRFs) = %d, want 4", len(m.VRFs))
+	if len(m.VRFs) != 13 {
+		t.Errorf("len(VRFs) = %d, want 13", len(m.VRFs))
 	}
-	if m.Neighbours.Total != 15 {
-		t.Errorf("Neighbours.Total = %d, want 15", m.Neighbours.Total)
+	if m.Neighbours.Total != 0 {
+		t.Errorf("Neighbours.Total = %d, want 0 (the switch has no CDP/LLDP neighbour)", m.Neighbours.Total)
+	}
+	wantPeer := PeerInfo{
+		Name: "bgp-neighbor:203.0.113.6", Address: "203.0.113.6", RemoteASN: "64497",
+		ConnectionType: "network.bgp", Local: "LAB-N9K01", State: "Idle", VRF: "default",
+	}
+	if len(m.Peers) != 1 || m.Peers[0] != wantPeer {
+		t.Errorf("Peers = %+v, want %+v", m.Peers, wantPeer)
 	}
 
 	if !m.NeedsXLSXCompanion() {
@@ -49,16 +56,43 @@ func TestBuildReportModelOnRealFixture(t *testing.T) {
 	}
 }
 
+// TestDocumentationPurposeHasNoPeers: BGP is audit-only data.
+func TestDocumentationPurposeHasNoPeers(t *testing.T) {
+	m := BuildReportModel(loadFixture(t, docFixture), document.Metadata{}, "deadbeef")
+	if len(m.Peers) != 0 || m.Neighbours.Total != 0 {
+		t.Errorf("peers = %v, neighbours = %d, want none", m.Peers, m.Neighbours.Total)
+	}
+	if m.Ports.Total != 65 || m.Interfaces.Total != 32 || m.VLANs.Total != 21 || len(m.VRFs) != 13 {
+		t.Errorf("ports/interfaces/VLANs/VRFs = %d/%d/%d/%d, want 65/32/21/13",
+			m.Ports.Total, m.Interfaces.Total, m.VLANs.Total, len(m.VRFs))
+	}
+}
+
+// TestNeighboursAndPeersAreSeparate: a stub reached over a cable is a
+// discovered neighbour, one reached over a BGP session is a peer.
+func TestNeighboursAndPeersAreSeparate(t *testing.T) {
+	m := BuildReportModel(linkedDocument(t), document.Metadata{}, "deadbeef")
+	if m.Neighbours.Total != 3 {
+		t.Errorf("Neighbours.Total = %d, want 3", m.Neighbours.Total)
+	}
+	if n := m.Neighbours.Rows[1]; n.RemoteSystem != "LAB-SW02" || n.LocalPort != "Ethernet1/1" || n.DiscoveredVia != "lldp" {
+		t.Errorf("Neighbours.Rows[1] = %+v", n)
+	}
+	if len(m.Peers) != 1 || m.Peers[0].State != "Established" {
+		t.Errorf("Peers = %+v, want the one BGP session", m.Peers)
+	}
+}
+
 func TestBuildReportModelLAGMembersResolveFromContainsEdges(t *testing.T) {
-	g := fixture(t)
+	g := linkedDocument(t)
 	m := BuildReportModel(g, document.Metadata{}, "deadbeef")
 
 	var found bool
 	for _, l := range m.LAGs {
 		if l.Name == "port-channel10" {
 			found = true
-			if len(l.Members) == 0 {
-				t.Error("port-channel10 has no members, want at least one resolved from a contains connection")
+			if len(l.Members) != 2 || l.Members[0] != "Ethernet1/1" || l.Members[1] != "Ethernet1/2" {
+				t.Errorf("port-channel10 members = %v, want Ethernet1/1 and Ethernet1/2", l.Members)
 			}
 		}
 	}
