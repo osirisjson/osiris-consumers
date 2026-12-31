@@ -1,7 +1,7 @@
 # The OSIRIS JSON Consumers
 
 [![GitHub License](https://img.shields.io/github/license/osirisjson/osiris-consumers?style=flat-square&color=142C49&labelColor=23355F)](https://github.com/osirisjson/osiris-consumers/blob/main/LICENSE)
-[![Go Reference](https://img.shields.io/badge/Go-Reference-142C49?style=flat-square&labelColor=23355F&logo=go&logoColor=white)](https://pkg.go.dev/go.osirisjson.org/producers)
+[![Go Reference](https://img.shields.io/badge/Go-Reference-142C49?style=flat-square&labelColor=23355F&logo=go&logoColor=white)](https://pkg.go.dev/go.osirisjson.org/consumers)
 [![GitHub Release](https://img.shields.io/github/v/release/osirisjson/osiris-consumers?style=flat-square&color=142C49&labelColor=23355F)](https://github.com/osirisjson/osiris-consumers/releases/latest)
 [![GitHub Downloads](https://img.shields.io/github/downloads/osirisjson/osiris-consumers/total?style=flat-square&color=142C49&labelColor=23355F)](https://github.com/osirisjson/osiris-consumers/releases)
 [![Docs](https://img.shields.io/badge/Docs_OSIRIS_JSON-142C49?style=flat-square&labelColor=23355F&logo=readthedocs&logoColor=white)](https://docs.osirisjson.org/osiris-consumers/getting-started/)
@@ -44,7 +44,7 @@ silently dropping resources.
 ```mermaid
 flowchart TD
     subgraph VP ["Vendor / Platform"]
-        A["Hyperscalers, Cloud & Hosting Providers"]
+        A["Hyperscalers & Hosting Providers"]
         B["On-Premises<br/>IT and OT"]
     end
 
