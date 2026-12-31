@@ -1,5 +1,5 @@
-// Package render holds the rendering contract shared by every consumer
-// output format.
+// Package render holds the rendering contract shared by every OSIRIS
+// JSON Consumer output format.
 //
 // A Renderer turns a format-neutral capability model into bytes on a
 // caller-supplied writer. Every write is checked: the first write error

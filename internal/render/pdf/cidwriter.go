@@ -1,8 +1,8 @@
-// This file emits the CIDFontType2 font objects a FontMontserrat
+// This file emits the CIDFontType2 font objects every
 // Document needs: the Type0 dictionary Resources actually references,
 // its CIDFontType2 descendant, a FontDescriptor, the embedded
 // FontFile2 stream (the complete, unsubsetted TrueType font program
-// see montserrat.go's header for why this package does not subset),
+// see jetbrainsmono.go's header for why this package does not subset),
 // and a ToUnicode CMap built from exactly the glyphs usage recorded
 // (cidfont.go) during layout.
 //
@@ -31,9 +31,9 @@ func writeCIDFont(obj func(int, string), objStream func(int, string, []byte) err
 	fontFile := base + 3
 	toUnicode := base + 4
 
-	baseName := "Montserrat"
+	baseName := "JetBrainsMono-Regular"
 	if bold {
-		baseName = "Montserrat-Bold"
+		baseName = "JetBrainsMono-Bold"
 	}
 
 	scale := func(v int16) int { return int(v) * 1000 / int(f.unitsPerEm) }
@@ -52,8 +52,9 @@ func writeCIDFont(obj func(int, string), objStream func(int, string, []byte) err
 	descent := scale(f.descent)
 	capHeight := int(float64(ascent) * 0.72)
 
+	// Flags 33: fixed pitch (bit 1) and nonsymbolic (bit 6).
 	obj(descriptor, fmt.Sprintf(
-		"<< /Type /FontDescriptor /FontName /%s /Flags 32 /FontBBox [%d %d %d %d] "+
+		"<< /Type /FontDescriptor /FontName /%s /Flags 33 /FontBBox [%d %d %d %d] "+
 			"/ItalicAngle 0 /Ascent %d /Descent %d /CapHeight %d /StemV %d /FontFile2 %d 0 R >>",
 		baseName, scale(f.xMin), scale(f.yMin), scale(f.xMax), scale(f.yMax),
 		ascent, descent, capHeight, stemV, fontFile))
@@ -98,7 +99,7 @@ func widthArray(f *ttfFont, glyphs map[uint16]rune) string {
 // toUnicodeCMap builds a ToUnicode CMap stream mapping each recorded
 // glyph (its CID, since CIDToGIDMap is Identity) back to the Unicode
 // value it represents what lets a reader extract or search the text
-// a Montserrat-encoded page actually shows. Entries are chunked at
+// a page actually shows. Entries are chunked at
 // 100 per beginbfchar/endbfchar block, the conventional limit several
 // real-world readers expect even though the spec itself does not
 // mandate one.
@@ -127,7 +128,7 @@ func toUnicodeCMap(glyphs map[uint16]rune) string {
 	return b.String()
 }
 
-// sortedGIDs returns glyphs' keys in ascending order, for a
+// sortedGIDs returns glyph's keys in ascending order, for a
 // deterministic /W array and ToUnicode CMap regardless of Go's
 // unordered map iteration.
 func sortedGIDs(glyphs map[uint16]rune) []uint16 {

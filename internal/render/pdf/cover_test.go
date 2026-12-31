@@ -9,6 +9,8 @@ package pdf
 import (
 	"bytes"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +21,7 @@ func coverDoc(extra func(*Document)) Document {
 		Title:        "Cover test report",
 		Subject:      "A test subject line",
 		CreationDate: time.Date(2026, 10, 14, 9, 30, 0, 0, time.UTC),
-		FooterLeft:   "(c) 2026 https://osirisjson.org",
+		FooterLeft:   "(c) 2025-2026 https://osirisjson.org",
 		FooterRight:  "generator-x v1.2.3 - purpose: testing",
 		Blocks:       []Block{Heading{Level: 2, Text: "Section"}, Paragraph{Text: "Body text."}},
 	}
@@ -138,11 +140,11 @@ func TestContentPagesShowHeaderTitleAndFooterContent(t *testing.T) {
 	}
 	page2 := streams[1]
 	for _, want := range []string{
-		"(Cover test report) Tj",                     // header title
-		`(\(c\) 2026 https://osirisjson.org) Tj`,     // footer left - '(' ')' are PDF-escaped
-		"(generator-x v1.2.3 - purpose: testing) Tj", // footer right, line 1
-		"(2026-10-14T09:30:00Z) Tj",                  // footer right, line 2 (timestamp)
-		"(Page 2 of",                                 // footer right, line 2 (pagination)
+		"(Cover test report) Tj",                        // header title
+		`(\(c\) 2026 https://osirisjson.org) Tj`,        // footer left - '(' ')' are PDF-escaped
+		"(generator-x v1.2.3 - purpose: testing) Tj",    // footer right, line 1
+		"(Document created on 2026-10-14T09:30:00Z) Tj", // footer right, line 2 (generation time)
+		"(Page 2 of", // footer right, line 2 (pagination)
 	} {
 		if !strings.Contains(page2, want) {
 			t.Errorf("content page is missing %q", want)
@@ -213,14 +215,31 @@ func TestFooterLeftNewlineBecomesASecondLine(t *testing.T) {
 	}
 }
 
-func TestFooterRightIgnoresNewlineSinceItsOwnSecondLineIsFixed(t *testing.T) {
-	// FooterRight's own second row always belongs to the timestamp and
-	// "Page X of N" an embedded newline must not try to claim it.
+// TestFooterRightRowsStackAboveThePageRow: each FooterRight row gets its
+// own line, and the timestamp/"Page X of N" row moves below the last of
+// them instead of colliding with it.
+func TestFooterRightRowsStackAboveThePageRow(t *testing.T) {
 	out := render(t, coverDoc(func(d *Document) { d.FooterRight = "line one\nline two" }))
 	page2 := contentStreams(t, out)[1]
-	if strings.Contains(page2, "(line two) Tj") {
-		t.Error("FooterRight's newline produced a second line, colliding with the timestamp/pagination row")
+	yOf := func(text string) string {
+		m := regexp.MustCompile(`([0-9.]+) Td \(` + regexp.QuoteMeta(text)).FindStringSubmatch(page2)
+		if m == nil {
+			t.Fatalf("%q not drawn", text)
+		}
+		return m[1]
 	}
+	one, two, pg := yOf("line one"), yOf("line two"), yOf("Page 2 of")
+	if one == two || two == pg || one == pg {
+		t.Errorf("footer rows collide: line one y=%s, line two y=%s, page row y=%s", one, two, pg)
+	}
+	if !(atof(one) > atof(two) && atof(two) > atof(pg)) {
+		t.Errorf("rows out of order top to bottom: %s, %s, %s", one, two, pg)
+	}
+}
+
+func atof(s string) float64 {
+	f, _ := strconv.ParseFloat(s, 64)
+	return f
 }
 
 func TestDocumentWithNoTitleKeepsTheOriginalMinimalFooter(t *testing.T) {
@@ -244,5 +263,24 @@ func TestInfoDictStillCarriesAuthorRegardlessOfCover(t *testing.T) {
 	out := render(t, coverDoc(func(d *Document) { d.Author = "Tia Zanella" }))
 	if !bytes.Contains(out, []byte("/Author (Tia Zanella)")) {
 		t.Error("Info dictionary is missing /Author")
+	}
+}
+
+// TestCoverTitleStaysInsideTheMargins: a long product or document name
+// wraps on the cover instead of running past the page edges.
+func TestCoverTitleStaysInsideTheMargins(t *testing.T) {
+	doc := simpleDoc()
+	doc.Title = "OSIRIS JSON Cisco Catalyst SD-WAN Manager report for\n" + strings.Repeat("LAB-BRANCH-00 ", 9)
+	doc.Subject = strings.Repeat("subject ", 20)
+	cover := contentStreams(t, render(t, doc))[0]
+	runs := regexp.MustCompile(`/F[12] ([0-9.]+) Tf [0-9.]+ g ([0-9.-]+) [0-9.-]+ Td \(((?:[^()\\]|\\.)*)\) Tj`).FindAllStringSubmatch(cover, -1)
+	if len(runs) < 6 {
+		t.Fatalf("found %d cover text runs, want the wrapped title and subject", len(runs))
+	}
+	for _, m := range runs {
+		x := atof(m[2])
+		if end := x + textWidth(m[3], atof(m[1]), face{}); x < marginLeft-0.01 || end > a4Width-marginRight+0.01 {
+			t.Errorf("cover text %q spans %.1f..%.1f, outside the margins", m[3], x, end)
+		}
 	}
 }

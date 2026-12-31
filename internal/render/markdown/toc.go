@@ -16,11 +16,11 @@ import (
 // in this repository uses for its table of contents, exported so a
 // caller never has to retype (and risk drifting from) this literal
 // string.
-const TOCHeading = "Table of content"
+const TOCHeading = "Table Of Contents"
 
 // TableOfContentsSection renders the complete table-of-contents
 // section a renderer writes right after its metadata table: the
-// TOCHeading heading, TableOfContents' bullet list, and a trailing
+// TOCHeading heading, TableOfContent's bullet list, and a trailing
 // blank line. TOCHeading itself is not one of titles (a table of
 // contents does not link to itself).
 func TableOfContentsSection(titles []string) string {
@@ -42,9 +42,9 @@ func TableOfContentsSection(titles []string) string {
 //
 // titles is developer-authored section-title text, not document
 // content, so it is written verbatim rather than through Text(): a
-// heading itself (e.g. "## Tenants, VRFs, and EPGs") is written
-// literally by every renderer in this repository, and escaping only
-// the table of contents' copy of that same string would print a
+// heading itself (e.g. Cisco ACI "## Tenants, VRFs, and EPGs") is
+// written literally by every renderer in this repository, and escaping
+// only the table of content's copy of that same string would print a
 // visible backslash here that the real heading right below it does
 // not have. A caller must never pass untrusted, document-derived text
 // as a title.

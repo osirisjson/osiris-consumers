@@ -4,22 +4,17 @@
 //
 // The caller describes a document as an ordered list of blocks
 // (headings, paragraphs, tables, explicit page breaks) and this
-// package does the rest: it measures text against the Adobe Core 14
-// Helvetica metrics, wraps it, fits table columns to the printable
+// package does the rest: it measures text against the embedded
+// font's own metrics, wraps it, fits table columns to the printable
 // width, breaks pages, repeats a table's header row after every break,
-// numbers the pages, and emits a bookmark outline for the headings.
+// numbers the pages, draws every table with a header row and full
+// borders, emits a hierarchical bookmark outline for the headings, and
+// a linked contents page where the caller places one.
 //
-// Two base-14 faces are available by default, Helvetica and
-// Helvetica-Bold, referenced rather than embedded, which keeps the
-// output small and free of font-licensing concerns. Text is encoded as
-// WinAnsiEncoding; a rune outside that repertoire is written as '?'
-// rather than dropped (see font.go).
-//
-// A Document may instead select FontMontserrat, which embeds the
-// Montserrat Regular/Bold TrueType instances as CIDFontType2 fonts
-// (see montserrat.go, cidfont.go) and is encoded as Identity-H, giving
-// broader Unicode coverage at the cost of roughly 650KB of embedded
-// font data per document regardless of how much text it uses.
+// Every document is set in JetBrains Mono, Regular and Bold, embedded as
+// CIDFontType2 fonts (jetbrainsmono.go, cidfont.go) and encoded as
+// Identity-H. No other font is used or referenced. A rune the font has
+// no glyph for is drawn as '?' rather than dropped.
 //
 // A Document whose Title is non-empty gets a cover page (its own,
 // centered layout: the OSIRIS JSON word mark, the title, the subject,
@@ -53,18 +48,22 @@ const (
 )
 
 // A Block is one renderable element of a Document. The implementations
-// are Heading, Paragraph, Table and PageBreak.
+// are Heading, Paragraph, ListItem, Table, Contents and PageBreak.
 type Block interface {
 	block()
 }
 
 // Heading is a section title. Level 1 is the document title, drawn
 // once at the top with a rule beneath it; level 2 is a section
-// heading. Every level-2 heading becomes an entry in the PDF bookmark
-// outline, in emission order. PageBreakBefore forces a new page ahead
-// of this heading, the same way an explicit PageBreak block would,
-// rather than only breaking when the heading does not otherwise fit
-// (ensure's orphan guard) a no-op on a page that is already blank.
+// heading; level 3 is a subsection heading. Every level-2 heading
+// becomes a top-level entry in the PDF bookmark outline, in emission
+// order, and every level-3 heading a child of the level-2 entry before
+// it (collapsed by default), so a long run of subsections never buries
+// the sections themselves. A level-3 heading with no level-2 heading
+// before it becomes a top-level entry. PageBreakBefore forces a new
+// page ahead of this heading, the same way an explicit PageBreak block
+// would, rather than only breaking when the heading does not otherwise
+// fit (ensure's orphan guard) a no-op on a page that is already blank.
 type Heading struct {
 	Level           int
 	Text            string
@@ -78,8 +77,23 @@ type Paragraph struct {
 	Text string
 }
 
-// Table is a grid of strings. Columns is the header row and may be nil
-// for a headerless table (a two-column key/value block, for example).
+// ListItem is one bullet-list item: a bullet and its text, wrapped with
+// a hanging indent.
+type ListItem struct {
+	Text string
+}
+
+// Contents marks where the contents page (or pages) go: one line per
+// level-2 heading in the whole document, in order, with the page number
+// its bookmark targets and a link annotation to the same destination.
+// Level-3 headings are not listed. The contents start on a fresh page
+// and the following block starts on a fresh page after them. The page
+// count is fixed before layout from the number of level-2 headings, so
+// every page number shown is the final one.
+type Contents struct{}
+
+// Table is a grid of strings. Columns is the header row and is
+// required: Write rejects a table without one.
 // Align may be nil, shorter than the column count, or full length; a
 // column it does not cover is left-aligned. A row may be shorter than
 // the header (the remaining cells render blank) but never longer
@@ -95,34 +109,10 @@ type PageBreak struct{}
 
 func (Heading) block()   {}
 func (Paragraph) block() {}
+func (ListItem) block()  {}
 func (Table) block()     {}
+func (Contents) block()  {}
 func (PageBreak) block() {}
-
-// FontFamily selects which face set a Document is measured, laid out,
-// and embedded with.
-type FontFamily int
-
-// The supported font families.
-const (
-	// FontHelvetica uses the base-14 Helvetica / Helvetica-Bold faces
-	// (font.go): referenced, never embedded, so this is the zero
-	// value a Document that does not set FontFamily renders exactly
-	// as it did before FontMontserrat existed.
-	FontHelvetica FontFamily = iota
-	// FontMontserrat embeds the Montserrat Regular / Bold TrueType
-	// instances (montserrat.go) as CIDFontType2 fonts (cidfont.go,
-	// writer.go), Identity-H encoded for broad Unicode coverage.
-	FontMontserrat
-)
-
-// face bundles a font family with a weight for text measurement and
-// glyph lookup; the zero value (FontHelvetica, not bold) is what every
-// measurement call site used before FontMontserrat existed, so
-// introducing this type changed no existing behavior.
-type face struct {
-	family FontFamily
-	bold   bool
-}
 
 // Document is a complete PDF: its catalogue metadata plus the blocks
 // to lay out.
@@ -142,10 +132,10 @@ type face struct {
 // page dimensions, which suits a wide inventory table. CreationDate is
 // an injected artifact time; the zero time omits it from the cover,
 // the footer, and the Info dictionary, keeping the output byte-
-// identical across runs. FontFamily defaults to FontHelvetica.
+// identical across runs.
 //
 // FooterLeft and FooterRight are caller-supplied, generic lines for
-// the running footer (a copyright notice, generator name and version,
+// the running footer (a copyright notice, OSIRIS JSON Producer and version,
 // a purpose string whatever the caller's own document model wants
 // to disclose); this package only places them, never interprets their
 // content, with one exception: an embedded newline in FooterLeft (not
@@ -160,7 +150,6 @@ type Document struct {
 	Subject      string
 	Author       string
 	Landscape    bool
-	FontFamily   FontFamily
 	CreationDate time.Time
 	FooterLeft   string
 	FooterRight  string
@@ -181,7 +170,7 @@ func Write(w io.Writer, doc Document) error {
 			continue
 		}
 		if len(t.Columns) == 0 {
-			continue
+			return fmt.Errorf("pdf: block %d is a table without a header row", i)
 		}
 		for j, row := range t.Rows {
 			if len(row) > len(t.Columns) {

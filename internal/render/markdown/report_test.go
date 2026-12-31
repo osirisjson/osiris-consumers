@@ -7,6 +7,7 @@ package markdown
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,7 @@ import (
 	"go.osirisjson.org/consumers/internal/document"
 	"go.osirisjson.org/consumers/internal/graph"
 	"go.osirisjson.org/consumers/internal/report"
-	"go.osirisjson.org/consumers/internal/validation"
+	"go.osirisjson.org/sdk/validation"
 )
 
 func model(t *testing.T, rel string, opts report.Options) *report.Report {
@@ -33,10 +34,9 @@ func model(t *testing.T, rel string, opts report.Options) *report.Report {
 	if err != nil {
 		t.Fatalf("indexing %s: %v", rel, err)
 	}
-	r, err := report.Build(context.Background(), doc, g, validation.Receipt{
-		EngineName: validation.PinnedEngineName, EngineVersion: validation.PinnedEngineVersion,
-		Profile: validation.DefaultProfile, SpecificationVersion: validation.PinnedSpecVersion,
-		InputSHA256: doc.SHA256(),
+	r, err := report.Build(context.Background(), doc, g, validation.Report{
+		InputSHA256: doc.SHA256(), EngineVersion: "test", Profile: validation.ProfileDefault,
+		Schema: validation.ArtifactIdentity{Version: "1.0"}, Complete: true, Conforms: true,
 	}, opts)
 	if err != nil {
 		t.Fatalf("report.Build %s: %v", rel, err)
@@ -85,7 +85,7 @@ func TestRenderExactCountsInInventory(t *testing.T) {
 	m := model(t, "valid/mixed-provider.json", report.Options{})
 	out := renderMD(t, m, fixedTime)
 	for _, want := range []string{
-		"| Resources | 4 |",
+		"| Resources | 6 |",
 		"| Connections | 3 |",
 		"| Groups | 3 |",
 		"| Edges | 3 |",
@@ -147,7 +147,7 @@ func TestRenderTruncationNotice(t *testing.T) {
 	if !strings.Contains(out, "## Notes") {
 		t.Fatalf("bounded render has no Notes section")
 	}
-	if !strings.Contains(out, "Section resources bounded: showing the first 1 rows of 4") {
+	if !strings.Contains(out, "Section resources bounded: showing the first 1 rows of 6") {
 		t.Errorf("truncation notice missing or wrong:\n%s", out[strings.Index(out, "## Notes"):])
 	}
 }
@@ -247,5 +247,29 @@ func TestReportTOCMatchesActualHeadings(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestRenderSnapshotOverviewRestatesModelValues: the overview comes
+// first, ahead of the table of contents, and every number in it equals
+// the model's own census.
+func TestRenderSnapshotOverviewRestatesModelValues(t *testing.T) {
+	m := model(t, "valid/mixed-provider.json", report.Options{})
+	out := renderMD(t, m, fixedTime)
+	ov := strings.Index(out, "## Snapshot overview")
+	toc := strings.Index(out, "## "+TOCHeading)
+	if ov < 0 || toc < 0 || ov > toc {
+		t.Fatalf("overview must precede the table of contents (overview %d, toc %d)", ov, toc)
+	}
+	c := m.Counts
+	want := fmt.Sprintf("| Contents | %d resources, %d connections, %d groups |", c.Resources, c.Connections, c.Groups)
+	if !strings.Contains(out, want) {
+		t.Errorf("overview missing %q", want)
+	}
+	if !strings.Contains(out, fmt.Sprintf("; %d types in total", c.ResourceTypes)) {
+		t.Errorf("overview does not state the resource type total")
+	}
+	if !strings.Contains(out, "| Field | Value |") || !strings.Contains(out, "| Regions recorded on resources | ") {
+		t.Errorf("overview has no regions line")
 	}
 }

@@ -41,7 +41,7 @@ func TestTableOfContentsDisambiguatesDuplicateTitles(t *testing.T) {
 
 func TestTableOfContentsSectionIncludesHeading(t *testing.T) {
 	got := TableOfContentsSection([]string{"Document", "Disclosure"})
-	want := "## Table of Content\n\n" +
+	want := "## " + TOCHeading + "\n\n" +
 		"- [Document](#document)\n" +
 		"- [Disclosure](#disclosure)\n" +
 		"\n"

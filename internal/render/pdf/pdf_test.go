@@ -65,9 +65,42 @@ func contentStreams(t *testing.T, out []byte) []string {
 		if !ok {
 			t.Fatalf("content object %s not found", objNum)
 		}
-		got = append(got, inflateStreamAt(t, out, off, objNum))
+		got = append(got, decodeGlyphRuns(t, inflateStreamAt(t, out, off, objNum)))
 	}
 	return got
+}
+
+var glyphRunRe = regexp.MustCompile(`(BT /F([12]) [^<\n]*)<([0-9A-F]*)> Tj`)
+
+// decodeGlyphRuns rewrites every Identity-H text run in stream as the
+// literal string it shows, so tests can assert on drawn text.
+func decodeGlyphRuns(t *testing.T, stream string) string {
+	t.Helper()
+	var toRune [2]map[uint16]rune
+	for w := range toRune {
+		toRune[w] = map[uint16]rune{}
+		for r, gid := range fontFor(w == 1).cmap {
+			if old, ok := toRune[w][gid]; !ok || r < old {
+				toRune[w][gid] = r
+			}
+		}
+	}
+	return glyphRunRe.ReplaceAllStringFunc(stream, func(run string) string {
+		m := glyphRunRe.FindStringSubmatch(run)
+		var text strings.Builder
+		for i := 0; i+4 <= len(m[3]); i += 4 {
+			gid, err := strconv.ParseUint(m[3][i:i+4], 16, 16)
+			if err != nil {
+				t.Fatalf("unparsable glyph run %q", m[3])
+			}
+			r, ok := toRune[m[2][0]-'1'][uint16(gid)]
+			if !ok {
+				t.Fatalf("glyph %d in a drawn run has no character", gid)
+			}
+			text.WriteRune(r)
+		}
+		return m[1] + escapeString(text.String()) + " Tj"
+	})
 }
 
 // inflateStreamAt inflates the stream belonging to the object whose
@@ -156,7 +189,7 @@ func TestWriteEmitsWellFormedFileStructure(t *testing.T) {
 	if !bytes.HasSuffix(out, []byte("%%EOF\n")) {
 		t.Error("file does not end with the EOF marker")
 	}
-	for _, want := range []string{"/Type /Catalog", "/Type /Pages", "/BaseFont /Helvetica", "/BaseFont /Helvetica-Bold", "trailer", "startxref"} {
+	for _, want := range []string{"/Type /Catalog", "/Type /Pages", "/BaseFont /JetBrainsMono-Regular", "/BaseFont /JetBrainsMono-Bold", "trailer", "startxref"} {
 		if !bytes.Contains(out, []byte(want)) {
 			t.Errorf("output is missing %q", want)
 		}
@@ -438,8 +471,8 @@ func TestColumnWidthsKeepNaturalWidthsWhenTheyFit(t *testing.T) {
 	tbl := Table{Columns: []string{"Name", "Region"}, Rows: [][]string{{"LAB-RTR01", "westeurope"}}}
 	widths := l.columnWidths(tbl, 2)
 	for c, w := range widths {
-		natural := textWidth(tbl.Columns[c], tableSize, face{bold: true})
-		if cw := textWidth(tbl.Rows[0][c], tableSize, face{}); cw > natural {
+		natural := textWidth(tbl.Columns[c], tableFontSize(2), face{bold: true})
+		if cw := textWidth(tbl.Rows[0][c], tableFontSize(2), face{}); cw > natural {
 			natural = cw
 		}
 		if diff := w - (natural + 2*cellPadX); diff > 0.01 || diff < -0.01 {
@@ -449,13 +482,11 @@ func TestColumnWidthsKeepNaturalWidthsWhenTheyFit(t *testing.T) {
 }
 
 func TestTextWidthUsesRealMetrics(t *testing.T) {
-	// 'i' is far narrower than 'W' in Helvetica; a monospace
-	// approximation would make these equal and ruin every column fit.
-	if textWidth("i", 10, face{}) >= textWidth("W", 10, face{}) {
-		t.Error("Helvetica metrics look wrong: 'i' is not narrower than 'W'")
-	}
-	if textWidth("Name", 10, face{bold: true}) <= textWidth("Name", 10, face{}) {
-		t.Error("bold Helvetica should be wider than regular for this string")
+	// JetBrains Mono advances 600 units per character in both weights.
+	for _, f := range []face{{}, {bold: true}} {
+		if got := textWidth("Name", 10, f); got != 24 {
+			t.Errorf("textWidth(Name, 10, %+v) = %v, want 24", f, got)
+		}
 	}
 }
 

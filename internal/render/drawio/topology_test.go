@@ -96,14 +96,14 @@ func TestRenderIsByteIdentical(t *testing.T) {
 func TestRenderNodeAndEdgeCells(t *testing.T) {
 	m := model(t, "valid/mixed-provider.json")
 	out := renderXML(t, m, fixedTime)
-	// One vertex cell per node id n0..n3, one edge cell per edge e0..e2.
-	for _, id := range []string{`id="n0"`, `id="n1"`, `id="n2"`, `id="n3"`, `id="e0"`, `id="e1"`, `id="e2"`} {
+	// One vertex cell per node id n0..n5, one edge cell per edge e0..e2.
+	for _, id := range []string{`id="n0"`, `id="n1"`, `id="n2"`, `id="n3"`, `id="n4"`, `id="n5"`, `id="e0"`, `id="e1"`, `id="e2"`} {
 		if !strings.Contains(out, id) {
 			t.Errorf("cell %s missing", id)
 		}
 	}
-	// Deterministic: n4 does not exist (only four resources).
-	if strings.Contains(out, `id="n4"`) {
+	// Deterministic: n6 does not exist (only six resources).
+	if strings.Contains(out, `id="n6"`) {
 		t.Errorf("unexpected extra node cell")
 	}
 	// The bidirectional connection carries both arrow heads.
@@ -196,7 +196,7 @@ func TestRenderCellCompleteness(t *testing.T) {
 		"valid/unknown-fields.json",
 		"adversarial/dangling-connection.json",
 		"rendering/injection-strings.json",
-		"producer/network/hpe/arubacentral/hpe-arubacentral-2026-08-06T16-47-25Z-BRANCH-01.json",
+		"osiris/network/cisco/catalyst-sd-wan-manager/lab_cross_site/purpose/branch_00_golden_audit.json",
 	} {
 		m := model(t, f)
 		groupIDs := make(map[string]bool, len(m.Groups))

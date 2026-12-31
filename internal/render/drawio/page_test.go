@@ -85,7 +85,7 @@ func TestChoosePageMatchesRenderHeader(t *testing.T) {
 		"valid/mixed-provider.json",
 		"valid/no-provider.json",
 		"adversarial/dangling-connection.json",
-		"producer/network/hpe/arubacentral/hpe-arubacentral-2026-08-06T16-47-25Z-BRANCH-01.json",
+		"osiris/network/cisco/catalyst-sd-wan-manager/lab_cross_site/purpose/branch_00_golden_audit.json",
 	} {
 		m := model(t, f)
 		want := ChoosePage(m)

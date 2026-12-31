@@ -29,12 +29,13 @@ const (
 
 // reportTOC is every H2 heading this renderer unconditionally writes,
 // in emission order, kept in sync with Render's own section list and
-// each section's own "## Title" line by hand (see TableOfContents' doc
+// each section's own "## Title" line by hand (see TableOfContent's doc
 // comment): there is one deliberately small point of duplication
 // rather than a heavier indirection for a list that changes rarely.
 // "Notes" is not here: sectionNotes omits its own heading entirely
 // when there is nothing to report (see reportTOCWithConditional).
 var reportTOC = []string{
+	"Snapshot overview",
 	"Document",
 	"Disclosure",
 	"Inventory",
@@ -87,11 +88,12 @@ func (r *ReportRenderer) Render(ctx context.Context, w io.Writer) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	sectionDocument(p, m)
+	sectionOverview(p, m)
 
 	p.raw(TableOfContentsSection(reportTOCWithConditional(m)))
 
 	for _, section := range []func(*printer, *report.Report){
+		sectionDocument,
 		sectionDisclosure,
 		sectionInventory,
 		sectionProviders,
@@ -140,11 +142,61 @@ func hexOnly(s string) string {
 	return s
 }
 
+// overviewTopTypes is how many resource types the Snapshot overview
+// names; the Resource types section lists all of them.
+const overviewTopTypes = 5
+
+// sectionOverview is a short factual introduction restating values the
+// report already carries: scope, snapshot timestamp, OSIRIS JSON
+// Producer, totals, the most frequent resource types and the regions
+// recorded on resources. It draws no conclusion from them.
+func sectionOverview(p *printer, m *report.Report) {
+	d := m.Document
+	c := m.Counts
+	p.line("## Snapshot overview")
+	p.blank()
+	p.line("This is an exhaustive inventory report: every resource, connection, and group in")
+	p.line("the snapshot is listed in the sections that follow. The values below restate what")
+	p.line("the document records; they are not an assessment.")
+	p.blank()
+	p.line("| Field | Value |")
+	p.line("| --- | --- |")
+	row := func(field, value string) { p.linef("| %s | %s |", field, value) }
+	row("Scope", cellOrNone(d.ScopeName))
+	row("Snapshot timestamp", cellOrNone(d.Timestamp))
+	row("OSIRIS JSON Producer", cellOrNone(strings.TrimSpace(d.GeneratorName+" "+d.GeneratorVersion)))
+	row("Contents", fmt.Sprintf("%d resources, %d connections, %d groups", c.Resources, c.Connections, c.Groups))
+	top := m.TopResourceTypes(overviewTopTypes)
+	if len(top) == 0 {
+		row("Most frequent resource types", none)
+	} else {
+		parts := make([]string, 0, len(top))
+		for _, t := range top {
+			parts = append(parts, fmt.Sprintf("%s (%d)", cellOrNone(t.Type), t.Count))
+		}
+		row("Most frequent resource types", fmt.Sprintf("%s; %d types in total", strings.Join(parts, ", "), c.ResourceTypes))
+	}
+	if len(m.Regions) == 0 {
+		row("Regions recorded on resources", "no resource records a region")
+	} else {
+		parts := make([]string, 0, len(m.Regions))
+		for _, r := range m.Regions {
+			parts = append(parts, fmt.Sprintf("%s (%d)", TableCell(r.Region), r.Count))
+		}
+		value := strings.Join(parts, ", ")
+		if m.RegionlessResources > 0 {
+			value += fmt.Sprintf("; %d resources record no region", m.RegionlessResources)
+		}
+		row("Regions recorded on resources", value)
+	}
+	p.blank()
+}
+
 func sectionDocument(p *printer, m *report.Report) {
 	d := m.Document
 	p.line("## Document")
 	p.blank()
-	p.bullet("OSIRIS JSON version: " + code(d.OSIRISVersion))
+	p.bullet("OSIRIS JSON version: " + code(d.OSIRISJSONVersion))
 	p.bullet("Snapshot timestamp: " + code(d.Timestamp))
 	if d.GeneratorName != "" || d.GeneratorVersion != "" {
 		p.bullet("Generator: " + Text(strings.TrimSpace(d.GeneratorName+" "+d.GeneratorVersion)))
@@ -385,7 +437,7 @@ func sectionAnomalies(p *printer, m *report.Report) {
 		p.blank()
 		return
 	}
-	p.line("Defensive notes about the document's own references. Not canonical")
+	p.line("Defensive notes about the document's own references. Not OSIRIS JSON SDK")
 	p.line("validation diagnostics and not graded.")
 	p.blank()
 	p.line("| Kind | Subject | Reference | Detail |")
