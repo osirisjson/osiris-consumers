@@ -61,7 +61,7 @@ brews:
     directory: Formula
     repository:
       owner: osirisjson
-      name: homebrew-osiris-consumers
+      name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
     homepage: "https://osirisjson.org/docs/consumers/getting-started/"
     description: "Turn a validated OSIRIS JSON document into a deterministic, vendor-neutral Markdown report and a draw.io topology diagram."
@@ -77,7 +77,7 @@ scoops:
       - bundle
     repository:
       owner: osirisjson
-      name: scoop-osiris-consumers
+      name: scoop-bucket
       token: "{{ .Env.SCOOP_BUCKET_TOKEN }}"
     directory: bucket
     homepage: "https://osirisjson.org/docs/consumers/getting-started/"
@@ -140,8 +140,7 @@ release:
 
     **macOS** (Homebrew):
     ```bash
-    brew tap osirisjson/osiris-consumers
-    brew install osirisjson-consumer
+    brew install osirisjson/tap/osirisjson-consumer
     ```
 
     **Linux** - install via the `.deb` or `.rpm` packages listed below, or extract the archive.
@@ -153,7 +152,7 @@ release:
 
     **Windows** (Scoop):
     ```powershell
-    scoop bucket add osiris-consumers https://github.com/osirisjson/scoop-osiris-consumers
+    scoop bucket add osirisjson https://github.com/osirisjson/scoop-bucket
     scoop install osirisjson-consumer
     ```
 
