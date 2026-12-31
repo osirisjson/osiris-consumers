@@ -48,13 +48,13 @@ Examples include:
 - Spamming the project with low-effort issues/PRs (including mass
   AI-generated noise)
 - Unsolicited advertising or self-promotion, including company marketing
-  referral links, SEO content, press releases, or “buy my product”
+  referral links, SEO content, press releases, or "buy my product"
   messages unrelated to the project
 - Link phishing/spam (repeatedly posting promotional sites,
   Discord/Telegram servers, newsletters, or other services
   and applications)
 - Recruiting or sales outreach to community members (e.g. DMs or
-  “let’s hop on a call” pitches) without prior consent
+  "let's hop on a call" pitches) without prior consent
 - Astroturfing or coordinated promotion (e.g. fake endorsements,
   sockpuppets, review brigading)
 
