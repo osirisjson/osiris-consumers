@@ -1,0 +1,7 @@
+# OSIRIS JSON Consumers - Git attributes.
+#
+# Check out every file byte for byte, with no line-ending conversion.
+# The golden artifacts and the embedded artwork are compared and rendered
+# byte for byte, so a CRLF checkout (the Git for Windows default) would
+# change the output and fail the tests.
+* -text

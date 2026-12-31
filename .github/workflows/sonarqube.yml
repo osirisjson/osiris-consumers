@@ -1,0 +1,31 @@
+name: SonarQube
+
+on:
+  push:
+    branches: [main, dev, 'feat/**', 'feature/**']
+  pull_request:
+    branches: [main, dev]
+
+jobs:
+  sonarqube:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version: stable
+          cache: true
+
+      - name: Fetch the pinned test documents
+        run: ./scripts/fetch_fixtures.sh
+
+      - name: Measure test coverage
+        run: go test -count=1 -timeout 15m -coverprofile=coverage.out ./...
+
+      - uses: sonarsource/sonarqube-scan-action@713881670b6b3676cda39549040e2d88c70d582e # v8.2.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

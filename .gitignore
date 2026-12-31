@@ -1,0 +1,91 @@
+# OSIRIS JSON Producers golden documents, intentionally not committed.
+# The osiris-producers repository owns them (synthetic data, one
+# expected document per OSIRIS JSON Producer scenario and purpose);
+# keeping a copy here would only drift from the source. The provider,
+# facade and graph tests read them. The official OSIRIS JSON examples
+# come from the osiris repository the same way. scripts/fetch_fixtures.sh
+# fetches both at a pinned commit; run it before `go test ./...`.
+testdata/osiris/
+testdata/osiris-examples/
+testdata/.fetch/
+
+# Go workspace files (single-module repo; a workspace is a local choice).
+go.work
+go.work.sum
+
+# Operating System
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+*~
+/scratch/
+*.scratch
+*.tmp
+*manual_test*
+
+# IDEs and Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+.project
+.settings/
+.classpath
+
+# Temporary files
+*.tmp
+*.bak
+*.log
+*.swp
+.cache/
+*.orig
+
+# Office-suite lock/backup files (LibreOffice/OpenOffice drops these
+# next to a file it has open, e.g. ".$name.drawio.bkp")
+.~lock.*#
+.$*.bkp
+
+# Archives
+*.zip
+*.tar.gz
+*.rar
+
+# Secrets and tests (just in case collaborators accidentally commit them)
+.env
+.env.local
+.env.*.local
+secrets/
+*.pem
+*.key
+
+# Stray local JSON at the repo root only. Reviewed OSIRIS JSON fixtures
+# live under testdata/ and must stay addable, so this is NOT a blanket
+# *.json rule.
+/*.json
+
+# Go and test builds
+bin/
+vendor/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+*.deb
+*.rpm
+/osirisjson-consumer
+/osirisjson-consumer.*
+/consumers
+/dist/
+.osirisjson-cache/
+.osirisjson/
+/out/
+/coverage.txt
+/coverage.html
+cover.out
