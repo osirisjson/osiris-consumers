@@ -19,13 +19,13 @@ go install go.osirisjson.org/consumers/cmd/osirisjson-consumer@latest
 ```
 
 To pin a specific release, replace `@latest` with its tag, for example
-`@v0.1.0`. The binary is placed in `$(go env GOBIN)`, or
+`@v0.1.1`. The binary is placed in `$(go env GOBIN)`, or
 `$(go env GOPATH)/bin` when `GOBIN` is unset; make sure that directory
 is on your `PATH`.
 
-A binary installed this way reports `dev (commit unknown)` from
-`osirisjson-consumer version`, because the release version and commit
-are injected only by release builds.
+A binary installed this way reports the installed version from
+`osirisjson-consumer version`, but `commit unknown`, because only
+release builds record the commit.
 
 ## Build from source
 
@@ -56,7 +56,7 @@ Both commands accept `-ldflags` to stamp the version and commit the same
 way release builds do:
 
 ```bash
-go install -ldflags "-X main.version=0.1.0 -X main.commit=$(git rev-parse --short HEAD)" \
+go install -ldflags "-X main.version=0.1.1 -X main.commit=$(git rev-parse --short HEAD)" \
   ./cmd/osirisjson-consumer
 ```
 
