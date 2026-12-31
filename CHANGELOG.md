@@ -11,6 +11,11 @@ A single git tag covers the whole Go module.
 
 ## [0.1.1] - 2026-12-31
 
+### Changed
+
+- `INSTALL.md` describes every way to install and update: Homebrew,
+  WinGet, Scoop, `.deb`, `.rpm`, release archives and Go.
+
 ### Fixed
 
 - `osirisjson-consumer version` reports the release version, not `dev`,
