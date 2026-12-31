@@ -1,6 +1,5 @@
-// Tests for the CLI skeleton: the version and help verbs, the
-// no-command case, and unknown commands. These lock the exit-code
-// contract (0 success, 2 usage) before the capability verbs are added.
+// Tests for the command line itself: version, help, and the usage
+// errors, with their exit codes (0 success, 2 usage).
 package main
 
 import (
@@ -36,22 +35,52 @@ func TestRun(t *testing.T) {
 			wantStdout: "Usage:",
 		},
 		{
-			name:       "no command",
+			name:       "no input",
 			args:       nil,
 			wantCode:   2,
-			wantStderr: "no command given",
+			wantStderr: "no INPUT given",
 		},
 		{
-			name:       "unknown command",
+			name:       "flags without input",
+			args:       []string{"--force"},
+			wantCode:   2,
+			wantStderr: "no INPUT given",
+		},
+		{
+			name:       "help long flag",
+			args:       []string{"--help"},
+			wantCode:   0,
+			wantStdout: "Usage:",
+		},
+		{
+			name:       "help after input",
+			args:       []string{"doc.json", "-h"},
+			wantCode:   0,
+			wantStdout: "Usage:",
+		},
+		{
+			name:       "version flag",
+			args:       []string{"--version"},
+			wantCode:   0,
+			wantStdout: "osirisjson-consumer dev",
+		},
+		{
+			name:       "missing document",
 			args:       []string{"bogus"},
 			wantCode:   2,
-			wantStderr: `unknown command "bogus"`,
+			wantStderr: "reading input",
 		},
 		{
-			name:       "report without input",
-			args:       []string{"report"},
+			name:       "two documents",
+			args:       []string{"a.json", "b.json"},
 			wantCode:   2,
-			wantStderr: "expected exactly one INPUT argument",
+			wantStderr: "unexpected extra arguments",
+		},
+		{
+			name:       "removed command",
+			args:       []string{"report", "doc.json"},
+			wantCode:   2,
+			wantStderr: `there is no "report" command`,
 		},
 	}
 

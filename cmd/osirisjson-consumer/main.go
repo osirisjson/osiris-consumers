@@ -1,10 +1,10 @@
 // Command osirisjson-consumer is the CLI adapter for the OSIRIS JSON
-// consumer capabilities.
+// Consumers capabilities.
 //
-// It reads a canonically validated OSIRIS JSON 1.x document and
-// produces deterministic, vendor-neutral output: a report, as Markdown
-// inventory brief (the default) or a PDF, optionally with a recognized
-// vendor's .xlsx companion workbook, or a draw.io topology.
+// It reads an OSIRIS JSON 1.x document, validates it with the OSIRIS
+// JSON SDK, and produces deterministic, vendor-neutral output: a report
+// as Markdown inventory brief (the default) or a PDF, optionally with a
+// recognized vendor's .xlsx companion workbook, or a draw.io topology.
 package main
 
 import (
@@ -12,7 +12,8 @@ import (
 	"io"
 	"os"
 
-	"go.osirisjson.org/consumers/internal/validation"
+	"go.osirisjson.org/consumers/consumer"
+	"go.osirisjson.org/sdk/validation"
 )
 
 // Build metadata.
@@ -22,52 +23,69 @@ var (
 	commit  = "unknown"
 )
 
-const usage = `osirisjson-consumer - read a validated OSIRIS JSON document
+const usage = `osirisjson-consumer - read and process a valid OSIRIS JSON document
 
 Usage:
-	osirisjson-consumer <command> [arguments]
+	osirisjson-consumer INPUT [flags]
+	osirisjson-consumer version
+	osirisjson-consumer help
 
-Commands:
-	report INPUT [flags]     render the vendor-neutral inventory brief (Markdown or PDF)
-	topology INPUT [flags]   render the vendor-neutral draw.io topology
-	version                  print version release
-	help                     print this help guideline
+With no flag that selects one artifact (-o, --output-format,
+--xlsx-companion) every artifact is written, as with --all.
 
-Common flags:
-	-o FILE|-                artifact destination; "-" or omitted means standard output
-	--validation-profile P   canonical validation profile (default "default")
-	--force                  overwrite an existing regular file at -o (never a symlink)
+Flags:
+	--all                    validate and parse INPUT once and write every artifact
+	                         into --out-dir: FILE.md, FILE.pdf, FILE.drawio, and
+	                         FILE.xlsx when this document needs one. FILE is INPUT's
+	                         file name without its extension ("osirisjson" for "-").
+	                         A Cisco APIC document also gets one such set per leaf
+	                         and spine switch, named FILE-SWITCH. This is the
+	                         default; it cannot be combined with -o,
+	                         --output-format, or --xlsx-companion. With --format
+	                         json the result envelope goes to standard output.
+	--out-dir DIR            output directory for every artifact (default "."). Every
+	                         destination is checked before anything is written: an
+	                         existing file is refused without --force.
+	-o FILE|-                write one artifact instead, to FILE or, with "-", to
+	                         standard output
+	--output-format markdown|pdf|drawio
+	                         the one artifact to write (default "markdown"); taken
+	                         from the -o FILE extension (.md, .pdf, .drawio) when
+	                         omitted. The pdf is converted from the report's own
+	                         markdown, so both have the same sections, tables and row
+	                         limits (the Cisco and HPE Aruba Central pdf uses the
+	                         generic markdown).
+	--xlsx-companion FILE    with one markdown or pdf artifact, also write the
+	                         recognized vendor's .xlsx companion workbook to FILE,
+	                         only when this document needs one. FILE must differ
+	                         from -o and cannot be "-".
+	--rg SELECTOR            Microsoft Azure only, repeatable: limit every artifact to
+	                         these resource groups plus every resource one connection
+	                         away from them, of any type and in either direction
+	                         (each drawn inside its own resource group), and the
+	                         virtual network and associations of every kept subnet.
+	                         A resource reached that way keeps the subnet and virtual
+	                         network it is attached to, and is not followed further.
+	                         SELECTOR is a group identifier, SUBSCRIPTION/NAME or NAME,
+	                         matched exactly; a NAME found in several subscriptions
+	                         must be qualified. Every artifact states the selection.
+	                         The every-artifact files are named
+	                         FILE.rg-<names>-<hash>.{md,pdf,xlsx,drawio}, and the .xlsx
+	                         is always written. A selector that matches nothing is a
+	                         warning; when none matches the run fails (exit 2).
+	--max-rows N             bound each report table to N rows with an explicit notice
+	--validation-profile basic|default|strict
+	                         OSIRIS JSON SDK validation profile (default "default")
+	--force                  overwrite an existing regular file (never a symlink)
 	--format text|json       result envelope format on success (default "text");
-	                         "json" requires -o FILE and never mixes with the artifact
+	                         with one artifact, "json" requires -o FILE and never
+	                         mixes with the artifact
 	--quiet                  suppress the success summary on standard error
 	--verbose                print bounded progress events to standard error
 
-Flags for report command only:
-	--max-rows N             bound each report table to N rows with an explicit notice
-	--output-format markdown|pdf
-	                         artifact format (default "markdown"); inferred as pdf when
-	                         -o names a file ending in ".pdf" and the flag is omitted.
-	                         A recognized vendor's own enrichment applies to markdown
-	                         only in this release; pdf always renders the generic,
-	                         vendor-neutral baseline for now.
-	--xlsx-companion FILE    write the recognized vendor's .xlsx companion workbook
-	                         to FILE, only when this document actually needs one;
-	                         omitted (the default), none is ever written. FILE must
-	                         differ from -o and cannot be "-".
-	--all                    validate and parse INPUT once and write every artifact
-	                         into --out-dir: STEM.md, STEM.pdf, STEM.drawio, and
-	                         STEM.xlsx when this document needs one. STEM is INPUT's
-	                         file name without its extension ("osirisjson" for "-").
-	                         Cannot be combined with -o, --output-format, or
-	                         --xlsx-companion. With --format json the result
-	                         envelope goes to standard output.
-	--out-dir DIR            --all output directory (default "."). Every
-	                         destination is checked before any run: an existing
-	                         file presence is refused to proceed without --force flag.
-
 INPUT is a file path or "-" for standard input. Diagnostics and progress
 go to standard error.
-Exit codes: 0 success, 1 canonically invalid document, 2 usage
+Exit codes: 0 success, 1 document fails OSIRIS JSON validation, 2 usage,
 malformed input, output conflict, I/O failure.
 `
 
@@ -80,26 +98,19 @@ func main() {
 // without touching the real standard streams.
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "osirisjson-consumer: no command given")
+		fmt.Fprintln(stderr, "osirisjson-consumer: no INPUT given")
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
 
 	switch args[0] {
-	case "report", "topology":
-		return runCapability(args[0], args[1:], stdout, stderr)
-	case "version":
+	case "version", "--version":
 		fmt.Fprintf(stdout, "osirisjson-consumer %s (commit %s)\n", version, commit)
-		fmt.Fprintf(stdout, "osiris-json engine: %s@%s\n", validation.PinnedEngineName, validation.PinnedEngineVersion)
-		fmt.Fprintf(stdout, "osiris-json spec:   %s\n", validation.PinnedSpecVersion)
-		fmt.Fprintf(stdout, "osiris-json examples: %s\n", validation.PinnedExampleRevision)
+		fmt.Fprintf(stdout, "%s %s\n", consumer.EngineName, validation.EngineVersion)
 		return 0
-	case "help", "-h", "--help":
+	case "help":
 		fmt.Fprint(stdout, usage)
 		return 0
-	default:
-		fmt.Fprintf(stderr, "osirisjson-consumer: unknown command %q\n", args[0])
-		fmt.Fprint(stderr, usage)
-		return 2
 	}
+	return runDocument(args, stdout, stderr)
 }

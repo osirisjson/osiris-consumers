@@ -1,5 +1,5 @@
-// End-to-end test through the real pinned @osirisjson/cli. Skipped when
-// the engine is not on PATH, so a Node-less environment still passes.
+// End-to-end tests over each OSIRIS JSON Producer's golden documents
+// and the documents the OSIRIS JSON SDK must refuse.
 
 package consumer
 
@@ -8,27 +8,15 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os/exec"
 	"strings"
 	"testing"
-
-	"go.osirisjson.org/consumers/internal/validation/toolboxcli"
 )
 
-func requireEngine(t *testing.T) {
-	t.Helper()
-	if _, err := exec.LookPath("osirisjson"); err != nil {
-		t.Skipf("osirisjson not on PATH: %v", err)
-	}
-}
-
 func TestEndToEndCleanDocument(t *testing.T) {
-	requireEngine(t)
 	var buf bytes.Buffer
 	req := Request{
-		Input:   fixtureBytes(t, "valid/mixed-provider.json"),
-		Output:  &buf,
-		Options: Options{Validator: toolboxcli.Validator{}},
+		Input:  fixtureBytes(t, "valid/mixed-provider.json"),
+		Output: &buf,
 	}
 	res, err := GenerateReport(context.Background(), req)
 	if err != nil {
@@ -37,11 +25,11 @@ func TestEndToEndCleanDocument(t *testing.T) {
 	if !strings.HasPrefix(buf.String(), "# OSIRIS JSON inventory brief") {
 		t.Errorf("no Markdown brief on stdout")
 	}
-	if res.Validation.EngineName != "@osirisjson/cli" || res.Validation.ErrorCount != 0 {
-		t.Errorf("receipt = %+v", res.Validation)
+	if !res.Validation.Conforms || res.Validation.Counts.Errors != 0 {
+		t.Errorf("validation report = %+v", res.Validation)
 	}
 	if res.InputSHA256 == "" || res.InputSHA256 != res.Validation.InputSHA256 {
-		t.Errorf("input hash mismatch: result %q receipt %q", res.InputSHA256, res.Validation.InputSHA256)
+		t.Errorf("input hash mismatch: result %q report %q", res.InputSHA256, res.Validation.InputSHA256)
 	}
 	if res.Artifact.Bytes != int64(buf.Len()) || len(res.Artifact.SHA256) != 64 {
 		t.Errorf("artifact summary = %+v", res.Artifact)
@@ -49,11 +37,9 @@ func TestEndToEndCleanDocument(t *testing.T) {
 }
 
 func TestEndToEndValidationErrorExitsOne(t *testing.T) {
-	requireEngine(t)
 	req := Request{
-		Input:   fixtureBytes(t, "adversarial/dangling-connection.json"),
-		Output:  io.Discard,
-		Options: Options{Validator: toolboxcli.Validator{}},
+		Input:  fixtureBytes(t, "adversarial/dangling-connection.json"),
+		Output: io.Discard,
 	}
 	_, err := GenerateTopology(context.Background(), req)
 	if !errors.Is(err, ErrValidationFailed) {
@@ -65,36 +51,37 @@ func TestEndToEndValidationErrorExitsOne(t *testing.T) {
 }
 
 func TestEndToEndProducerFixtures(t *testing.T) {
-	requireEngine(t)
-	for _, f := range []string{
-		"producer/network/cisco/nxos/cisco-nxos.json",
+	// The title tells which renderer the facade selected for each OSIRIS
+	// JSON Producer: its own enrichment.
+	for _, tc := range []struct{ file, title string }{
+		{awsFixture, "# OSIRIS JSON Amazon AWS report"},
+		{azureHubFixture, "# OSIRIS JSON Microsoft Azure report"},
+		{azureSpokeFixture, "# OSIRIS JSON Microsoft Azure report"},
+		{apicFixture, "# OSIRIS JSON Cisco APIC report"},
+		{iosxeFixture, "# OSIRIS JSON Cisco IOS-XE device report"},
+		{nxosFixture, "# OSIRIS JSON Cisco NX-OS switch report"},
+		{sdwanFixture, "# OSIRIS JSON Cisco Catalyst SD-WAN Manager report"},
 	} {
+		f := tc.file
 		t.Run(f, func(t *testing.T) {
 			var report, topo bytes.Buffer
 			res, err := GenerateReport(context.Background(), Request{
-				Input:   fixtureBytes(t, f),
-				Output:  &report,
-				Options: Options{Validator: toolboxcli.Validator{}},
+				Input:  fixtureBytes(t, f),
+				Output: &report,
 			})
 			if err != nil {
 				t.Fatalf("report err = %v, want nil", err)
 			}
-			if res.Validation.ErrorCount != 0 || len(res.GraphAnomalies) != 0 {
-				t.Errorf("clean producer snapshot: errors=%d anomalies=%+v",
-					res.Validation.ErrorCount, res.GraphAnomalies)
+			if res.Validation.Counts.Errors != 0 || len(res.GraphAnomalies) != 0 {
+				t.Errorf("clean OSIRIS JSON Producer snapshot: errors=%d anomalies=%+v",
+					res.Validation.Counts.Errors, res.GraphAnomalies)
 			}
-			// Whichever renderer the facade auto-selected for this
-			// document (generic, or a vendor enrichment for its own
-			// homogeneous-provider fixture) must have produced a real
-			// report, not an empty or malformed one.
-			if !strings.HasPrefix(report.String(), "# OSIRIS JSON inventory brief") &&
-				!strings.HasPrefix(report.String(), "# OSIRIS JSON Cisco NX-OS report") {
-				t.Errorf("no brief rendered")
+			if !strings.HasPrefix(report.String(), tc.title) {
+				t.Errorf("report title = %q, want %q", strings.SplitN(report.String(), "\n", 2)[0], tc.title)
 			}
 			if _, err := GenerateTopology(context.Background(), Request{
-				Input:   fixtureBytes(t, f),
-				Output:  &topo,
-				Options: Options{Validator: toolboxcli.Validator{}},
+				Input:  fixtureBytes(t, f),
+				Output: &topo,
 			}); err != nil {
 				t.Fatalf("topology err = %v, want nil", err)
 			}
@@ -106,11 +93,9 @@ func TestEndToEndProducerFixtures(t *testing.T) {
 }
 
 func TestEndToEndProviderNamespaceMisuseSurfacesCode(t *testing.T) {
-	requireEngine(t)
 	res, err := GenerateReport(context.Background(), Request{
-		Input:   fixtureBytes(t, "adversarial/provider-namespace-misuse.json"),
-		Output:  io.Discard,
-		Options: Options{Validator: toolboxcli.Validator{}},
+		Input:  fixtureBytes(t, "adversarial/provider-namespace-misuse.json"),
+		Output: io.Discard,
 	})
 	if !errors.Is(err, ErrValidationFailed) || ExitCode(err) != 1 {
 		t.Fatalf("err = %v (exit %d), want ErrValidationFailed exit 1", err, ExitCode(err))
@@ -127,11 +112,9 @@ func TestEndToEndProviderNamespaceMisuseSurfacesCode(t *testing.T) {
 }
 
 func TestEndToEndMalformedJSONExitsTwo(t *testing.T) {
-	requireEngine(t)
 	req := Request{
-		Input:   fixtureBytes(t, "adversarial/malformed-json.json"),
-		Output:  io.Discard,
-		Options: Options{Validator: toolboxcli.Validator{}},
+		Input:  fixtureBytes(t, "adversarial/malformed-json.json"),
+		Output: io.Discard,
 	}
 	_, err := GenerateReport(context.Background(), req)
 	if !errors.Is(err, ErrInvalidInput) {
