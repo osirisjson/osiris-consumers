@@ -49,9 +49,16 @@ A breaking change is marked with `!` before the colon
 
 ## Required checks
 
+The tests read documents that other OSIRIS JSON repositories own. Fetch
+them once, and again whenever a pin changes:
+
+```bash
+./scripts/fetch_fixtures.sh
+```
+
 Run this order locally before opening a PR:
 
-```
+```bash
 gofmt -l .        # must print nothing
 go vet ./...
 go build ./...
@@ -64,15 +71,21 @@ Add `go test -race ./...` for any change to concurrent code or the
 CI runs on every PR and must be green before merge:
 
 - `gofmt` clean-diff, `go vet ./...`, `go build ./...`,
-  `go test ./...`, `go test -race ./...`;
-- `go mod tidy` clean-diff;
-- a repository-hygiene scan (no tracked binaries, generated output,
-  local settings, or obvious secrets);
+  `go test ./...` on Linux, macOS and Windows, `go test -race ./...`;
+- `go mod tidy` clean-diff and `govulncheck`;
 - cross-compile of the CLI for Linux, Windows, and macOS.
 
-Once the capabilities exist, CI also runs the official OSIRIS JSON v1.0
-examples (from a pinned external revision), adversarial fixtures, and
-golden determinism.
+A PR that changes a provider's artwork (`assets/drawio/`) also builds
+the draw.io shape libraries and attaches them to the run. They are never
+committed. To build them locally, into `dist/drawio/`:
+
+```bash
+go run ./internal/tools/drawiolibrary
+```
+
+The test suite includes the official OSIRIS JSON v1.0 examples,
+adversarial fixtures, and the golden artifacts, which must match byte
+for byte on every platform.
 
 ## Style
 
