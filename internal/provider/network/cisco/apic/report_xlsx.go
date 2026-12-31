@@ -50,6 +50,7 @@ func buildXLSXSheets(m ReportModel) []xlsx.Sheet {
 		subnetsSheet(m.Subnets),
 		portsSheet(m.Ports.Rows),
 		neighboursSheet(m.Neighbours.Rows),
+		{Name: m.Switches.Title, Header: m.Switches.Header, Rows: m.Switches.Rows},
 	}
 }
 
@@ -133,10 +134,10 @@ func portsSheet(rows []PortInfo) xlsx.Sheet {
 func neighboursSheet(rows []NeighbourInfo) xlsx.Sheet {
 	s := xlsx.Sheet{
 		Name:   "Neighbours",
-		Header: []string{"Chassis ID", "Discovered by", "Connected to node", "Connected to port"},
+		Header: []string{"Name", "Model", "Serial", "Management IP", "Chassis ID", "Discovered by", "Connected to node", "Connected to port"},
 	}
 	for _, n := range rows {
-		s.Rows = append(s.Rows, []string{n.ChassisID, n.DiscoveredBy, n.ConnectedToNode, n.ConnectedToPort})
+		s.Rows = append(s.Rows, []string{n.Name, n.Model, n.Serial, n.ManagementIP, n.ChassisID, n.DiscoveredBy, n.ConnectedToNode, n.ConnectedToPort})
 	}
 	return s
 }

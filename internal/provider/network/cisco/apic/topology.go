@@ -2,11 +2,11 @@
 // CONTROLLERS swimlane spanning every pod, followed by one
 // SPINE POD-N / LEAF POD-N pair of swimlanes per pod, rendered
 // left to right.
-// Only compute.server and role-bearing (fabricNode)
-// network.switch resources are drawn, ports, bridge domains, subnets,
-// L3outs, and role-less externally discovered neighbour switches stay
-// fully represented in the generic model and are deliberately absent
-// from this curated high-level page.
+// Only controllers (compute.server, or compute.vm for a virtual one)
+// and role-bearing (fabricNode) network.switch resources are drawn,
+// ports, bridge domains, subnets, L3outs, and role-less externally
+// discovered neighbour switches stay fully represented in the generic
+// model and are deliberately absent from this curated high-level page.
 //
 // Layout: this page tiles one page unit (see page.go) per pod column
 // horizontally rather than fitting everything on a single page. Every
@@ -47,7 +47,7 @@ import (
 
 // fabricProperties is the subset of a fabric node's "properties" this
 // page reads. Decoded best-effort: a missing or malformed field stays
-// zero rather than failing the render (the receipt already gates
+// zero rather than failing the render (validation already gates
 // malformed input; this is presentation over an already-validated
 // document).
 type fabricProperties struct {
@@ -122,15 +122,36 @@ func labelOr(name, id string) string {
 	return id
 }
 
-// buildFabric collects every compute.server and role-bearing (spine or
-// leaf) network.switch resource this document declares under
-// ProviderName, grouped by pod in ascending pod-number order.
-func buildFabric(g *graph.Graph) (controllers []fabricNode, pods []podFabric) {
-	for _, id := range g.ByType["compute.server"] {
-		r := g.Resources[id]
-		if r == nil || r.Provider.Name != ProviderName {
-			continue
+// roleController is the "role" property value of an APIC controller.
+const roleController = "controller"
+
+// controllerIDs returns every APIC controller this document declares
+// under ProviderName: each compute.server, and each compute.vm whose
+// own role says it is a controller (a virtual APIC).
+func controllerIDs(g *graph.Graph) []string {
+	var out []string
+	for _, typ := range [2]string{"compute.server", "compute.vm"} {
+		for _, id := range g.ByType[typ] {
+			r := g.Resources[id]
+			if r == nil || r.Provider.Name != ProviderName {
+				continue
+			}
+			if typ == "compute.vm" && decodeFabricProperties(r.Properties).Role != roleController {
+				continue
+			}
+			out = append(out, id)
 		}
+	}
+	return out
+}
+
+// buildFabric collects every controller (controllerIDs) and
+// role-bearing (spine or leaf) network.switch resource this document
+// declares under ProviderName, grouped by pod in ascending pod-number
+// order.
+func buildFabric(g *graph.Graph) (controllers []fabricNode, pods []podFabric) {
+	for _, id := range controllerIDs(g) {
+		r := g.Resources[id]
 		props := decodeFabricProperties(r.Properties)
 		controllers = append(controllers, fabricNode{
 			ID:          r.ID,
@@ -426,7 +447,7 @@ type TopologyRenderer struct {
 // NewTopologyRenderer returns a renderer for the fabric nodes and
 // connections in g. md supplies the header and footer's snapshot
 // metadata. artifactTime is accepted for parity with the other
-// renderers' construction signature; this page carries no
+// renderer's construction signature; this page carries no
 // artifact-time-derived content beyond what md.Timestamp already
 // discloses.
 func NewTopologyRenderer(g *graph.Graph, md document.Metadata, artifactTime time.Time) *TopologyRenderer {
@@ -688,7 +709,7 @@ func stringOrAbsent(s string) string {
 // emitHeaderAndFooter writes the top-right fabric badge (CISCO ACI
 // FABRIC plus the document's own scope description) and the bottom
 // band (the OSIRIS JSON credit on the left; snapshot timestamp, scope
-// purpose, and generator version stacked right to left from the right
+// purpose, and OSIRIS JSON Producer version stacked right to left from the right
 // margin), scaled to the actual canvas width canvasW so the band keeps
 // its proportions regardless of how many pod columns the fabric
 // needed.
@@ -737,7 +758,7 @@ const (
 	apicFooterH = 30
 	// apicFooterBottomMargin is the bottom band own clearance from the
 	// page's bottom edge, deliberately smaller than apicMargin (the
-	// swimlanes' margin) so the band sits close to the edge instead of
+	// swimlane's margin) so the band sits close to the edge instead of
 	// leaving a wide unused strip below it.
 	apicFooterBottomMargin = 10
 )

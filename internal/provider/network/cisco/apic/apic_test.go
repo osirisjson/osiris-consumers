@@ -13,7 +13,19 @@ import (
 	"go.osirisjson.org/consumers/internal/graph"
 )
 
-const fixture = "producer/network/cisco/apic/cisco-apic.json"
+// The OSIRIS JSON Producer's own golden documents: the complete fabric
+// at audit purpose is the reference, the others are its variants.
+const (
+	fixtureDir     = "osiris/network/cisco/apic/"
+	fixture        = fixtureDir + "lab_fabric/purpose/golden_audit.json"
+	docFixture     = fixtureDir + "lab_fabric/purpose/golden_documentation.json"
+	partialFixture = fixtureDir + "lab_fabric_partial/purpose/golden_audit.json"
+)
+
+var allFixtures = []string{
+	fixture, docFixture,
+	partialFixture, fixtureDir + "lab_fabric_partial/purpose/golden_documentation.json",
+}
 
 func build(t *testing.T, rel string) *graph.Graph {
 	t.Helper()
@@ -33,9 +45,10 @@ func build(t *testing.T, rel string) *graph.Graph {
 }
 
 func TestAppliesToAHomogeneousAPICDocument(t *testing.T) {
-	g := build(t, fixture)
-	if !Applies(g) {
-		t.Error("Applies = false, want true for an all-cisco.apic document")
+	for _, rel := range allFixtures {
+		if !Applies(build(t, rel)) {
+			t.Errorf("%s: Applies = false, want true for an all-cisco.apic document", rel)
+		}
 	}
 }
 
@@ -47,9 +60,9 @@ func TestAppliesRejectsMixedProvider(t *testing.T) {
 }
 
 func TestAppliesRejectsUnrelatedProvider(t *testing.T) {
-	g := build(t, "producer/network/hpe/arubacentral/hpe-arubacentral-2026-08-06T16-47-25Z-BRANCH-01.json")
+	g := build(t, "osiris/network/cisco/nxos/n9k_c9300v/purpose/golden_audit.json")
 	if Applies(g) {
-		t.Error("Applies = true, want false for an hpe.arubacentral-only document")
+		t.Error("Applies = true, want false for an cisco.nxos document")
 	}
 }
 

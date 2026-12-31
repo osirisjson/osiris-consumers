@@ -94,12 +94,14 @@ func minWidthForCapacity(cap, iconWidth int) int {
 // document with numPods columns at slot pitch tierWidth: one
 // apicColumnGap narrower than the slot when there is more than one
 // column (so a visible gap separates it from the next column), or the
-// full slot when there is only one (nothing to separate it from).
+// slot less the canvas margin on both sides when there is only one: the
+// canvas starts apicCanvasLeft into the page, so a full-slot column
+// would end past the page and make draw.io tile a second one.
 func colRenderWidth(tierWidth, numPods int) int {
 	if numPods > 1 {
 		return tierWidth - apicColumnGap
 	}
-	return tierWidth
+	return tierWidth - 2*apicCanvasLeft
 }
 
 // rowsForCount returns how many rows count items need at the given
@@ -178,15 +180,25 @@ func stackHeight(pods []podFabricCounts, colWidth, controllerCount, totalWidth i
 // separate itself from.
 func totalCanvasWidth(numPods, tierWidth int) int {
 	if numPods <= 0 {
-		return tierWidth
+		return colRenderWidth(tierWidth, 1)
 	}
 	colW := colRenderWidth(tierWidth, numPods)
 	return numPods*colW + (numPods-1)*apicColumnGap
 }
 
+// apicFooterClearance is the gap kept between the lowest swimlane and
+// the footer band.
+const apicFooterClearance = 20
+
+// pageHeightFor returns the page height a swimlane stack needs: the
+// margin above it and the footer band below it included.
+func pageHeightFor(stack int) int {
+	return apicCanvasTopMargin + stack + apicFooterClearance + apicFooterH + apicFooterBottomMargin
+}
+
 // chooseAPICPage picks the page (tile) size for a document with numPods
 // pod columns, controllerCount controllers spanning all of them, and
-// pods' per-pod spine/leaf counts. It climbs apicISOLandscape, then
+// pod's per-pod spine/leaf counts. It climbs apicISOLandscape, then
 // falls back to a custom landscape tile sized to the worst pod,
 // mirroring the never-clip, ISO-climb-then-custom policy
 // internal/render/drawio.
@@ -197,7 +209,7 @@ func chooseAPICPage(numPods, controllerCount int, pods []podFabricCounts) PageIn
 			continue
 		}
 		totalW := totalCanvasWidth(numPods, tier.Width)
-		if stackHeight(pods, colW, controllerCount, totalW) <= tier.Height {
+		if pageHeightFor(stackHeight(pods, colW, controllerCount, totalW)) <= tier.Height {
 			return tier
 		}
 	}
@@ -218,13 +230,15 @@ func chooseAPICPage(numPods, controllerCount int, pods []podFabricCounts) PageIn
 	needTier := needColW
 	if numPods > 1 {
 		needTier += apicColumnGap
+	} else {
+		needTier += 2 * apicCanvasLeft
 	}
 	if needTier > tierWidth {
 		tierWidth = needTier
 	}
 	colW := colRenderWidth(tierWidth, numPods)
 	totalW := totalCanvasWidth(numPods, tierWidth)
-	height := stackHeight(pods, colW, controllerCount, totalW)
+	height := pageHeightFor(stackHeight(pods, colW, controllerCount, totalW))
 
 	// Keep the tile itself landscape-shaped (pad it to the ISO 1.414:1
 	// aspect against its own height) the same way the other choosers'

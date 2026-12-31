@@ -3,12 +3,13 @@
 // when a document qualifies for it.
 //
 // APIC is one of three sibling packages under
-// internal/provider/network/cisco/ (apic, nxos, iosxe, vmanage):
-// these are genuinely different product shapes (fabric controller,
-// switch/router OS, SD-WAN orchestrator) sharing only a vendor
-// name, not three flavors of one thing, so each gets its own package
-// and its own increment, mirroring internal/provider/network/hpe/
-// arubacentral's pattern rather than sharing a package with the others.
+// internal/provider/network/cisco/ (apic, nxos, iosxe,
+// catalyst-sd-wan-manager): these are genuinely different product
+// shapes (fabric controller, switch/router OS, SD-WAN orchestrator)
+// sharing only a vendor name, not three flavors of one thing, so each
+// gets its own package and its own increment, mirroring
+// internal/provider/network/hpe/ arubacentral's pattern rather than
+// sharing a package with the others.
 //
 // Enrichment here never changes resource identity, never removes a
 // node or edge, and never turns an absent field into evidence of

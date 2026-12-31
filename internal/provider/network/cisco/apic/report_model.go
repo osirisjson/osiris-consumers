@@ -31,8 +31,9 @@ import (
 // ReportModel is the complete, format-neutral Cisco APIC report.
 type ReportModel struct {
 	Signature     SignatureInfo
-	Faults        []FaultRecord // every fault any controller or role-bearing switch asserts, sorted critical-first.
+	Faults        []FaultRecord // every fault a controller, role-bearing switch, or tenant asserts, sorted critical-first.
 	Fabric        FabricSummary
+	Switches      Table      // every network.switch with its own properties, never compacted.
 	Nodes         []NodeInfo // every controller and role-bearing switch, sorted by pod then band then ID.
 	Tenants       []TenantInfo
 	VRFs          []GroupRollup     // every logical.vrf group, sorted by tenant then name.
@@ -44,6 +45,7 @@ type ReportModel struct {
 	Subnets       []SubnetInfo
 	Ports         PortSummary
 	Neighbours    NeighbourSummary
+	OtherTypes    []KV // every resource type no other section covers, with its count, sorted by type.
 }
 
 // apicXLSXRowThreshold is the row count, per enumerable category, that
@@ -109,9 +111,10 @@ type FaultCounts struct {
 // Total returns the sum of every severity.
 func (f FaultCounts) Total() int { return f.Critical + f.Major + f.Minor + f.Warning }
 
-// FaultRecord is one fault, exactly as a controller or role-bearing
-// switch's own extensions.osiris.cisco.faults entry asserts it, with
-// the node it was observed on. Code and Subject are not carried here:
+// FaultRecord is one fault, exactly as a controller, role-bearing
+// switch, or logical.tenant group's own extensions.osiris.cisco.faults
+// entry asserts it, with the node it was observed on ("tenant <name>"
+// for a tenant). Code and Subject are not carried here:
 // Cause and Description already identify the fault, and the generic
 // inventory keeps every field with no semantic loss for anyone who
 // needs them.
@@ -208,8 +211,9 @@ type NeighbourSummary struct {
 // resource, with the fabric node and port topology.connections says it
 // was seen on, when the document asserts one.
 type NeighbourInfo struct {
-	ChassisID, DiscoveredBy          string
-	ConnectedToNode, ConnectedToPort string
+	Name, Model, Serial, ManagementIP string
+	ChassisID, DiscoveredBy           string
+	ConnectedToNode, ConnectedToPort  string
 }
 
 // KV is one sorted-order key/count pair for a breakdown table.
@@ -260,6 +264,7 @@ func BuildReportModel(g *graph.Graph, md document.Metadata, inputSHA string) Rep
 			L3Outs:        len(l3outs),
 			Ports:         ports.Total,
 		},
+		Switches:      buildSwitchList(g, nodes),
 		Nodes:         nodes,
 		Tenants:       tenants,
 		VRFs:          vrfs,
@@ -271,7 +276,39 @@ func BuildReportModel(g *graph.Graph, md document.Metadata, inputSHA string) Rep
 		Subnets:       subnets,
 		Ports:         ports,
 		Neighbours:    neighbours,
+		OtherTypes:    buildOtherTypes(g, len(controllers)),
 	}
+}
+
+// sectionedTypes are the resource types the report's own sections
+// cover. compute.vm is handled apart: only a virtual controller is
+// covered by a section.
+var sectionedTypes = map[string]bool{
+	"compute.server":             true,
+	"network.switch":             true,
+	"network.switch.port":        true,
+	"network.subnet":             true,
+	"osiris.cisco.domain.bridge": true,
+	"osiris.cisco.l3out":         true,
+}
+
+// buildOtherTypes counts every resource of a type no section covers, so
+// the report acknowledges each type the document carries. controllers
+// is the number of controllers already listed (compute.server and
+// virtual ones).
+func buildOtherTypes(g *graph.Graph, controllers int) []KV {
+	counts := map[string]int{}
+	for typ, ids := range g.ByType {
+		if !sectionedTypes[typ] {
+			counts[typ] = len(ids)
+		}
+	}
+	if virtual := controllers - len(g.ByType["compute.server"]); virtual > 0 {
+		if counts["compute.vm"] -= virtual; counts["compute.vm"] <= 0 {
+			delete(counts, "compute.vm")
+		}
+	}
+	return sortedKV(counts)
 }
 
 // reportScope is the subset of "metadata.scope" the Signature section
@@ -444,22 +481,28 @@ func severityRank(severity string) int {
 	}
 }
 
-// buildFaults collects every fault any controller or role-bearing
-// switch's own extensions.osiris.cisco.faults asserts, sorted
-// critical-first, then by node name, then by created timestamp, then
-// by cause, a total, deterministic order over what is otherwise a
-// flat, unordered list spread across many resources.
+// buildFaults collects every fault any controller, role-bearing switch,
+// or logical.tenant group's own extensions.osiris.cisco.faults asserts
+// (the OSIRIS JSON Producer records a fault on the tenant it belongs
+// to), sorted critical-first, then by node name, then by created
+// timestamp, then by cause, a total, deterministic order over what is
+// otherwise a flat, unordered list spread across many resources.
 func buildFaults(g *graph.Graph, controllers []fabricNode, pods []podFabric) []FaultRecord {
 	var out []FaultRecord
-	collect := func(n fabricNode) {
-		r := g.Resources[n.ID]
-		for _, fault := range decodeCiscoExtensions(r.Extensions).Faults {
+	add := func(label string, ext json.RawMessage) {
+		for _, fault := range decodeCiscoExtensions(ext).Faults {
 			out = append(out, FaultRecord{
-				Node: n.Label, Severity: stringOrAbsent(fault.Severity),
+				Node: label, Severity: stringOrAbsent(fault.Severity),
 				Cause: stringOrAbsent(fault.Cause), Description: stringOrAbsent(fault.Description),
 				Domain: stringOrAbsent(fault.Domain), Lifecycle: stringOrAbsent(fault.Lifecycle),
 				Created: stringOrAbsent(fault.Created), LastTransition: stringOrAbsent(fault.LastTransition),
 			})
+		}
+	}
+	collect := func(n fabricNode) { add(n.Label, g.Resources[n.ID].Extensions) }
+	for _, id := range g.GroupIDs {
+		if grp := g.Groups[id]; grp != nil && grp.Type == "logical.tenant" {
+			add("tenant "+labelOr(grp.Name, id), grp.Extensions)
 		}
 	}
 	for _, c := range controllers {
@@ -490,29 +533,28 @@ func buildFaults(g *graph.Graph, controllers []fabricNode, pods []podFabric) []F
 }
 
 // fabricDomain returns the first non-empty properties.fabric_domain
-// any compute.server or network.switch resource under ProviderName
+// any controller or network.switch resource under ProviderName
 // carries, or "(absent)" when none do, a single fabric normally
 // reports the same domain on every node, so the first one found in
 // declaration order is representative, not an assumption this package
 // verifies.
 func fabricDomain(g *graph.Graph) string {
-	for _, typ := range [2]string{"compute.server", "network.switch"} {
-		for _, id := range g.ByType[typ] {
-			r := g.Resources[id]
-			if r == nil || r.Provider.Name != ProviderName {
-				continue
-			}
-			if d := decodeNodeProperties(r.Properties).FabricDomain; d != "" {
-				return d
-			}
+	for _, id := range append(controllerIDs(g), g.ByType["network.switch"]...) {
+		r := g.Resources[id]
+		if r == nil || r.Provider.Name != ProviderName {
+			continue
+		}
+		if d := decodeNodeProperties(r.Properties).FabricDomain; d != "" {
+			return d
 		}
 	}
 	return "(absent)"
 }
 
-// buildTenants rolls up each logical.tenant group's direct VRF and EPG
-// children plus its own direct member count, sorted by tenant name
-// then ID for a total order.
+// buildTenants rolls up each logical.tenant group's VRF and EPG
+// descendants (the OSIRIS JSON Producer nests a tenant's EPGs under its
+// application profile groups) plus its own direct member count, sorted by
+// tenant name then ID for a total order.
 func buildTenants(g *graph.Graph) []TenantInfo {
 	type keyed struct {
 		id string
@@ -525,12 +567,8 @@ func buildTenants(g *graph.Graph) []TenantInfo {
 			continue
 		}
 		vrfs, epgs := 0, 0
-		for _, childID := range g.GroupChildren[id] {
-			child := g.Groups[childID]
-			if child == nil {
-				continue
-			}
-			switch child.Type {
+		for _, childID := range descendantGroups(g, id) {
+			switch g.Groups[childID].Type {
 			case "logical.vrf":
 				vrfs++
 			case "osiris.cisco.epg":
@@ -554,6 +592,25 @@ func buildTenants(g *graph.Graph) []TenantInfo {
 	return out
 }
 
+// descendantGroups returns every group nested under id, at any depth,
+// each once. A child the document does not declare is skipped, and a
+// group cycle ends at the first repeat.
+func descendantGroups(g *graph.Graph, id string) []string {
+	seen := map[string]bool{id: true}
+	var out []string
+	for queue := []string{id}; len(queue) > 0; queue = queue[1:] {
+		for _, child := range g.GroupChildren[queue[0]] {
+			if seen[child] || g.Groups[child] == nil {
+				continue
+			}
+			seen[child] = true
+			out = append(out, child)
+			queue = append(queue, child)
+		}
+	}
+	return out
+}
+
 // tenantFromNativeID extracts the "tn-<name>" segment of a Cisco APIC
 // native_id (e.g. "uni/tn-common/out-default" -> "common"), or ""
 // when no such segment is present.
@@ -566,17 +623,29 @@ func tenantFromNativeID(nativeID string) string {
 	return ""
 }
 
-// tenantNameForGroup returns the name of the logical.tenant group that
-// declares groupID as a child (the smallest-ID one, for determinism,
-// on the rare document that lists more than one), or "(absent)" when
-// no tenant does.
+// tenantNameForGroup returns the name of the nearest logical.tenant
+// group above groupID (its parent, or the parent of its application
+// profile; the smallest-ID one, for determinism, on the rare document
+// that lists more than one), or "(absent)" when there is none.
 func tenantNameForGroup(g *graph.Graph, groupID string) string {
-	parents := append([]string(nil), g.ParentOfGroups[groupID]...)
-	sort.Strings(parents)
-	for _, pid := range parents {
-		if grp := g.Groups[pid]; grp != nil && grp.Type == "logical.tenant" {
-			return labelOr(grp.Name, pid)
+	seen := map[string]bool{groupID: true}
+	for level := []string{groupID}; len(level) > 0; {
+		var parents []string
+		for _, id := range level {
+			for _, pid := range g.ParentOfGroups[id] {
+				if !seen[pid] {
+					seen[pid] = true
+					parents = append(parents, pid)
+				}
+			}
 		}
+		sort.Strings(parents)
+		for _, pid := range parents {
+			if grp := g.Groups[pid]; grp != nil && grp.Type == "logical.tenant" {
+				return labelOr(grp.Name, pid)
+			}
+		}
+		level = parents
 	}
 	return "(absent)"
 }
@@ -630,7 +699,7 @@ func stripProviderPrefix(id string) string {
 // buildGroupMembers flattens every group of groupType's direct members
 // into one row each, sorted by owning tenant, then group name, then
 // member, a VRF can have dozens of members, disclosed individually
-// here since buildGroupRollups' Members is only a count.
+// here since buildGroupRollup's Members is only a count.
 func buildGroupMembers(g *graph.Graph, groupType string) []GroupMemberInfo {
 	var out []GroupMemberInfo
 	var ids []string
@@ -736,22 +805,20 @@ func buildSubnets(g *graph.Graph) []SubnetInfo {
 // buildNodeNameIndex maps a fabric node's own properties.node_id to
 // its display name, for resolving a port's owning switch (which
 // carries only the node_id, not the switch's name) to something
-// readable. Built from every compute.server and network.switch
+// readable. Built from every controller and network.switch
 // resource under ProviderName, role-bearing or not.
 func buildNodeNameIndex(g *graph.Graph) map[string]string {
 	idx := map[string]string{}
-	for _, typ := range [2]string{"compute.server", "network.switch"} {
-		for _, id := range g.ByType[typ] {
-			r := g.Resources[id]
-			if r == nil || r.Provider.Name != ProviderName {
-				continue
-			}
-			props := decodeNodeProperties(r.Properties)
-			if props.NodeID == "" {
-				continue
-			}
-			idx[props.NodeID] = labelOr(r.Name, id)
+	for _, id := range append(controllerIDs(g), g.ByType["network.switch"]...) {
+		r := g.Resources[id]
+		if r == nil || r.Provider.Name != ProviderName {
+			continue
 		}
+		props := decodeNodeProperties(r.Properties)
+		if props.NodeID == "" {
+			continue
+		}
+		idx[props.NodeID] = labelOr(r.Name, id)
 	}
 	return idx
 }
@@ -845,6 +912,9 @@ func buildPortSummary(g *graph.Graph, nodeNames map[string]string) PortSummary {
 type neighbourProperties struct {
 	ChassisID    string `json:"chassis_id"`
 	DiscoveredBy string `json:"discovered_by"`
+	ManagementIP string `json:"management_ip"`
+	Model        string `json:"model"`
+	Serial       string `json:"serial"`
 }
 
 // connTargetPort is the subset of a physical.ethernet connection's
@@ -915,6 +985,8 @@ func buildNeighbourSummary(g *graph.Graph) NeighbourSummary {
 		}
 		connNode, connPort := connectedFabricNode(g, id)
 		rows = append(rows, NeighbourInfo{
+			Name: stringOrAbsent(r.Name), Model: stringOrAbsent(neigh.Model),
+			Serial: stringOrAbsent(neigh.Serial), ManagementIP: stringOrAbsent(neigh.ManagementIP),
 			ChassisID: stringOrAbsent(neigh.ChassisID), DiscoveredBy: stringOrAbsent(neigh.DiscoveredBy),
 			ConnectedToNode: connNode, ConnectedToPort: connPort,
 		})
