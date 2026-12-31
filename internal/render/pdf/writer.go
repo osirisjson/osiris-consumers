@@ -1,17 +1,15 @@
 // This file serialises laid-out pages into the PDF file structure:
-// the object table, the page tree, the font dictionaries (either the
-// two base-14 Type1 fonts, or, for FontMontserrat, the ten objects
-// cidwriter.go builds per weight), the document information
-// dictionary, one Flate-compressed content stream per page, the
-// bookmark outline, and the cross-reference table and trailer that
-// let a reader find all of it.
+// the object table, the page tree, the font objects (cidwriter.go), the
+// document information dictionary, one Flate-compressed content stream
+// per page, the bookmark outline, and the cross-reference table and
+// trailer that let a reader find all of it.
 //
 // Object numbers are assigned by position, never by map iteration, so
 // the same Document always produces the same file: 1 catalogue,
-// 2 page tree, then the font objects (2 for Helvetica, 10 for
-// Montserrat, see cidwriter.go), the information dictionary, then
-// two objects per page (the page and its content stream), then the
-// outline root and its items.
+// 2 page tree, then the ten font objects (five per weight), the
+// information dictionary, then two objects per page (the page and its
+// content stream), then the outline root and its items, then one object
+// per link annotation in page order.
 package pdf
 
 import (
@@ -33,21 +31,12 @@ const (
 
 // writeDocument assembles and writes the complete PDF.
 func writeDocument(w io.Writer, doc Document, pages []*page, outline []outlineEntry, usage *fontUsage, pw, ph float64) error {
-	// objFontReg and objFontBld are the object numbers Resources
-	// actually references as /F1 and /F2 the Type1 dictionary
-	// itself for Helvetica, or the Type0 dictionary (whose
-	// DescendantFonts points at the rest) for Montserrat.
-	var objFontReg, objFontBld, objInfo, objFirst int
-	if doc.FontFamily == FontMontserrat {
-		objFontReg = fontBase
-		objFontBld = fontBase + cidFontObjects
-		objInfo = fontBase + 2*cidFontObjects
-	} else {
-		objFontReg = fontBase
-		objFontBld = fontBase + 1
-		objInfo = fontBase + 2
-	}
-	objFirst = objInfo + 1
+	// objFontReg and objFontBld are the Type0 dictionaries the page
+	// resources reference as /F1 and /F2.
+	objFontReg := fontBase
+	objFontBld := fontBase + cidFontObjects
+	objInfo := fontBase + 2*cidFontObjects
+	objFirst := objInfo + 1
 
 	pageObj := func(i int) int { return objFirst + 2*i }
 	contentObj := func(i int) int { return objFirst + 2*i + 1 }
@@ -62,6 +51,14 @@ func writeDocument(w io.Writer, doc Document, pages []*page, outline []outlineEn
 	total := outlineRoot - 1
 	if len(outline) > 0 {
 		total = outlineRoot + len(outline)
+	}
+	// Link annotations follow, numbered in page order.
+	annotObj := make([][]int, len(pages))
+	for i, p := range pages {
+		for range p.links {
+			total++
+			annotObj[i] = append(annotObj[i], total)
+		}
 	}
 
 	var buf bytes.Buffer
@@ -107,43 +104,75 @@ func writeDocument(w io.Writer, doc Document, pages []*page, outline []outlineEn
 	}
 	obj(objPages, fmt.Sprintf("<< /Type /Pages /Count %d /Kids [%s] >>", len(pages), kids.String()))
 
-	if doc.FontFamily == FontMontserrat {
-		if err := writeCIDFont(obj, objStream, montserratFont(false), false, objFontReg, usage); err != nil {
-			return err
-		}
-		if err := writeCIDFont(obj, objStream, montserratFont(true), true, objFontBld, usage); err != nil {
-			return err
-		}
-	} else {
-		obj(objFontReg, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
-		obj(objFontBld, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>")
+	if err := writeCIDFont(obj, objStream, fontFor(false), false, objFontReg, usage); err != nil {
+		return err
+	}
+	if err := writeCIDFont(obj, objStream, fontFor(true), true, objFontBld, usage); err != nil {
+		return err
 	}
 	obj(objInfo, infoDict(doc))
 
 	mediaBox := fmt.Sprintf("[0 0 %s %s]", num(pw), num(ph))
 	resources := fmt.Sprintf("<< /Font << /F1 %d 0 R /F2 %d 0 R >> >>", objFontReg, objFontBld)
 	for i, p := range pages {
-		obj(pageObj(i), fmt.Sprintf("<< /Type /Page /Parent %d 0 R /MediaBox %s /Resources %s /Contents %d 0 R >>",
-			objPages, mediaBox, resources, contentObj(i)))
+		annots := ""
+		if len(annotObj[i]) > 0 {
+			var refs strings.Builder
+			for k, n := range annotObj[i] {
+				if k > 0 {
+					refs.WriteByte(' ')
+				}
+				fmt.Fprintf(&refs, "%d 0 R", n)
+			}
+			annots = " /Annots [" + refs.String() + "]"
+		}
+		obj(pageObj(i), fmt.Sprintf("<< /Type /Page /Parent %d 0 R /MediaBox %s /Resources %s /Contents %d 0 R%s >>",
+			objPages, mediaBox, resources, contentObj(i), annots))
 		if err := objStream(contentObj(i), "", []byte(p.buf.String())); err != nil {
 			return err
 		}
 	}
 
 	if len(outline) > 0 {
+		tree := buildOutlineTree(outline)
+		top := tree.children[-1]
 		obj(outlineRoot, fmt.Sprintf("<< /Type /Outlines /First %d 0 R /Last %d 0 R /Count %d >>",
-			outlineItem(0), outlineItem(len(outline)-1), len(outline)))
+			outlineItem(top[0]), outlineItem(top[len(top)-1]), len(top)))
 		for i, e := range outline {
-			body := fmt.Sprintf("<< /Title %s /Parent %d 0 R /Dest [%d 0 R /XYZ 0 %s 0]",
-				escapeString(e.title), outlineRoot, pageObj(e.pageIdx), num(e.y))
-			if i > 0 {
-				body += fmt.Sprintf(" /Prev %d 0 R", outlineItem(i-1))
+			parent := outlineRoot
+			if pi := tree.parent[i]; pi >= 0 {
+				parent = outlineItem(pi)
 			}
-			if i < len(outline)-1 {
-				body += fmt.Sprintf(" /Next %d 0 R", outlineItem(i+1))
+			body := fmt.Sprintf("<< /Title %s /Parent %d 0 R /Dest [%d 0 R /XYZ 0 %s 0]",
+				escapeString(e.title), parent, pageObj(e.pageIdx), num(e.y))
+			siblings := tree.children[tree.parent[i]]
+			pos := tree.position[i]
+			if pos > 0 {
+				body += fmt.Sprintf(" /Prev %d 0 R", outlineItem(siblings[pos-1]))
+			}
+			if pos < len(siblings)-1 {
+				body += fmt.Sprintf(" /Next %d 0 R", outlineItem(siblings[pos+1]))
+			}
+			if kids := tree.children[i]; len(kids) > 0 {
+				// A negative count means the item starts collapsed.
+				body += fmt.Sprintf(" /First %d 0 R /Last %d 0 R /Count -%d",
+					outlineItem(kids[0]), outlineItem(kids[len(kids)-1]), len(kids))
 			}
 			body += " >>"
 			obj(outlineItem(i), body)
+		}
+	}
+
+	for i, p := range pages {
+		for k, link := range p.links {
+			rect := fmt.Sprintf("[%s %s %s %s]", num(link.x1), num(link.y1), num(link.x2), num(link.y2))
+			if link.uri != "" {
+				obj(annotObj[i][k], fmt.Sprintf("<< /Type /Annot /Subtype /Link /Rect %s /Border [0 0 0] /A << /S /URI /URI %s >> >>",
+					rect, escapeString(link.uri)))
+				continue
+			}
+			obj(annotObj[i][k], fmt.Sprintf("<< /Type /Annot /Subtype /Link /Rect %s /Border [0 0 0] /Dest [%d 0 R /XYZ 0 %s 0] >>",
+				rect, pageObj(link.pageIdx), num(link.y)))
 		}
 	}
 
@@ -160,13 +189,45 @@ func writeDocument(w io.Writer, doc Document, pages []*page, outline []outlineEn
 	return err
 }
 
+// outlineTree is the bookmark hierarchy over a flat, emission-ordered
+// outline: a level-3 entry is a child of the nearest level-2 entry
+// before it, anything else is top level. children[-1] lists the top
+// level; parent[i] is -1 for a top-level entry; position[i] is i's
+// index among its siblings.
+type outlineTree struct {
+	parent   []int
+	position []int
+	children map[int][]int
+}
+
+func buildOutlineTree(outline []outlineEntry) outlineTree {
+	t := outlineTree{
+		parent:   make([]int, len(outline)),
+		position: make([]int, len(outline)),
+		children: map[int][]int{},
+	}
+	lastTop := -1
+	for i, e := range outline {
+		p := -1
+		if e.level >= 3 {
+			p = lastTop
+		} else {
+			lastTop = i
+		}
+		t.parent[i] = p
+		t.position[i] = len(t.children[p])
+		t.children[p] = append(t.children[p], i)
+	}
+	return t
+}
+
 // infoDict builds the document information dictionary. The date
 // entries are omitted entirely when no creation date was injected,
 // which is what keeps a default render byte-identical between runs.
 func infoDict(doc Document) string {
 	var b strings.Builder
 	b.WriteString("<< /Producer ")
-	b.WriteString(escapeString("OSIRIS JSON consumers"))
+	b.WriteString(escapeString("OSIRIS JSON Consumers"))
 	if doc.Title != "" {
 		b.WriteString(" /Title ")
 		b.WriteString(escapeString(doc.Title))

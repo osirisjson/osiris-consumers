@@ -36,11 +36,22 @@ const (
 	marginTop    = 46.0
 	marginBottom = 46.0
 
-	titleSize  = 14
-	h2Size     = 12
-	bodySize   = 9.0
-	tableSize  = 5
-	footerSize = 7.0
+	titleSize = 14
+	h2Size    = 12
+	h3Size    = 10
+	bodySize  = 9.0
+	// footerSize fits a three-row footer with a full SHA-256 fingerprint
+	// beside the longest left row on A4 portrait.
+	footerSize = 6.0
+
+	// listIndent is a list item's hanging indent; the bullet sits at
+	// the left margin.
+	listIndent = 12.0
+
+	// tableBorderGray and tableBorderWidth draw every table rule: the
+	// outer border, the column separators and the row separators.
+	tableBorderGray  = 0.55
+	tableBorderWidth = 0.4
 
 	cellPadX    = 4.0
 	cellPadY    = 3.2
@@ -69,6 +80,13 @@ const (
 	// text baseline below it.
 	footerBandHeight = 34.0
 	footerRuleGap    = 14.0
+	// maxFooterRows is how many rows each footer side holds within the
+	// band: FooterLeft up to three; FooterRight up to two, its last row
+	// being shared below them with the timestamp and page number.
+	maxFooterRows = 3
+	// footerGap is the least space between a left and a right footer
+	// row on the same line.
+	footerGap = 12.0
 
 	coverLogoHeight = 50.0
 	// coverTitleSize is the cover title's first row (the fixed
@@ -80,23 +98,170 @@ const (
 	coverTitleSize2  = 13.0
 	coverSubjectSize = 12.0
 	coverMetaSize    = 9.0
+
+	// contentsRowHeight is one contents-page line's pitch; the title
+	// block above the first line takes contentsTitleBlock.
+	// wrapTolerance absorbs floating-point rounding when a line is
+	// measured against a width derived from that same text's width.
+	wrapTolerance = 0.01
+
+	contentsRowHeight  = 16.0
+	contentsTitleBlock = 34.0
+	contentsTitle      = "Contents"
 )
 
 // leadingFor returns the baseline-to-baseline distance for size.
 func leadingFor(size float64) float64 { return size * 1.32 }
 
 // page is one laid-out page and its accumulated content stream.
-// family and usage are set once at newPage time from the document's
-// own FontFamily, so every existing call to text() needs no change at
-// all to pick the right content-stream encoding. isCover marks the
+// usage is the document's shared glyph tracker. isCover marks the
 // one page addCoverPage built directly footers() and the running
 // header never touch it.
 type page struct {
 	buf     strings.Builder
 	ph      float64
-	family  FontFamily
 	usage   *fontUsage
 	isCover bool
+	links   []pageLink
+}
+
+// pageLink is one clickable rectangle on a page (PDF coordinates, from
+// the page bottom). With uri set it opens that address; otherwise its
+// destination is position y on page pageIdx.
+type pageLink struct {
+	x1, y1, x2, y2 float64
+	pageIdx        int
+	y              float64
+	uri            string
+}
+
+// urlSpan is one web address inside a string: its byte range and the
+// complete address.
+type urlSpan struct {
+	start, end int
+	url        string
+}
+
+// findURLs returns every http:// or https:// address in s. An address
+// runs to the next whitespace or one of "<>()\"", without trailing
+// sentence punctuation.
+func findURLs(s string) []urlSpan {
+	var out []urlSpan
+	for i := 0; i < len(s); {
+		j := strings.Index(s[i:], "http")
+		if j < 0 {
+			break
+		}
+		start := i + j
+		rest := s[start:]
+		if !strings.HasPrefix(rest, "http://") && !strings.HasPrefix(rest, "https://") {
+			i = start + 4
+			continue
+		}
+		end := start
+		for end < len(s) && !strings.ContainsRune(" \t\n<>()\"", rune(s[end])) {
+			end++
+		}
+		for end > start && strings.ContainsRune(".,;:!?'", rune(s[end-1])) {
+			end--
+		}
+		if prefix := s[start:end]; prefix != "http://" && prefix != "https://" {
+			out = append(out, urlSpan{start: start, end: end, url: prefix})
+		}
+		i = end
+	}
+	return out
+}
+
+// lineRanges maps each line wrap produced from orig back to its byte
+// range in orig: wrap only joins whitespace-separated words with single
+// spaces and splits overlong words, so each line is orig's text with
+// whitespace runs collapsed. It returns nil if a line does not match.
+func lineRanges(orig string, lines []string) [][2]int {
+	out := make([][2]int, 0, len(lines))
+	pos := 0
+	isSpace := func(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+	for _, line := range lines {
+		for pos < len(orig) && isSpace(orig[pos]) {
+			pos++
+		}
+		start := pos
+		for k := 0; k < len(line); k++ {
+			if line[k] == ' ' {
+				if pos >= len(orig) || !isSpace(orig[pos]) {
+					return nil
+				}
+				for pos < len(orig) && isSpace(orig[pos]) {
+					pos++
+				}
+				continue
+			}
+			if pos >= len(orig) || orig[pos] != line[k] {
+				return nil
+			}
+			pos++
+		}
+		out = append(out, [2]int{start, pos})
+	}
+	return out
+}
+
+// lineLinks is the web addresses of one original string and the byte
+// range each of its wrapped lines covers; zero value means no links.
+type lineLinks struct {
+	spans  []urlSpan
+	ranges [][2]int
+}
+
+// prepareLinks finds orig's web addresses and maps lines (wrap's output
+// for orig) back onto it.
+func prepareLinks(orig string, lines []string) lineLinks {
+	spans := findURLs(orig)
+	if len(spans) == 0 {
+		return lineLinks{}
+	}
+	ranges := lineRanges(orig, lines)
+	if ranges == nil {
+		return lineLinks{}
+	}
+	return lineLinks{spans: spans, ranges: ranges}
+}
+
+// linkLine makes the web addresses on line k of lines clickable on page
+// p, where that line was drawn at x with its baseline at baseline. A
+// wrapped address gets one rectangle per line it spans, each opening the
+// complete address, on whichever page that line landed.
+func (l *layouter) linkLine(p *page, ll lineLinks, lines []string, k int, x, baseline, size float64, f face) {
+	if len(ll.spans) == 0 || k >= len(ll.ranges) {
+		return
+	}
+	line := lines[k]
+	ls, le := ll.ranges[k][0], ll.ranges[k][1]
+	for _, sp := range ll.spans {
+		a, b := sp.start, sp.end
+		if b <= ls || a >= le {
+			continue
+		}
+		if a < ls {
+			a = ls
+		}
+		if b > le {
+			b = le
+		}
+		// Inside an address there is no whitespace, so the overlap maps
+		// one to one onto the line's own bytes.
+		off, seg := a-ls, b-a
+		if off < 0 || off+seg > len(line) {
+			continue
+		}
+		x1 := x + textWidth(line[:off], size, f)
+		x2 := x1 + textWidth(line[off:off+seg], size, f)
+		p.links = append(p.links, pageLink{
+			x1: x1, y1: p.ph - baseline - size*0.25,
+			x2: x2, y2: p.ph - baseline + size*0.9,
+			uri: sp.url,
+		})
+	}
 }
 
 // text draws s at x with its baseline yTop points below the page top.
@@ -108,12 +273,8 @@ func (p *page) text(x, yTop, size float64, bold bool, gray float64, s string) {
 	if bold {
 		font = "F2"
 	}
-	operand := escapeString(s)
-	if p.family == FontMontserrat {
-		operand = montserratHexString(p.usage, s, bold)
-	}
 	fmt.Fprintf(&p.buf, "BT /%s %s Tf %s g %s %s Td %s Tj ET\n",
-		font, num(size), num(gray), num(x), num(p.ph-yTop), operand)
+		font, num(size), num(gray), num(x), num(p.ph-yTop), glyphHexString(p.usage, s, bold))
 }
 
 // rect fills a rectangle whose top edge is yTop below the page top.
@@ -122,15 +283,24 @@ func (p *page) rect(x, yTop, w, h, gray float64) {
 		num(gray), num(x), num(p.ph-yTop-h), num(w), num(h))
 }
 
+// vline strokes a vertical rule at x from yTop to yBottom below the page
+// top.
+func (p *page) vline(x, yTop, yBottom, width, gray float64) {
+	fmt.Fprintf(&p.buf, "%s G %s w %s %s m %s %s l S\n",
+		num(gray), num(width), num(x), num(p.ph-yTop), num(x), num(p.ph-yBottom))
+}
+
 // hline strokes a horizontal rule at yTop below the page top.
 func (p *page) hline(x1, x2, yTop, width, gray float64) {
 	fmt.Fprintf(&p.buf, "%s G %s w %s %s m %s %s l S\n",
 		num(gray), num(width), num(x1), num(p.ph-yTop), num(x2), num(p.ph-yTop))
 }
 
-// outlineEntry is one bookmark: a level-2 heading and where it landed.
+// outlineEntry is one bookmark: a level-2 or level-3 heading and
+// where it landed.
 type outlineEntry struct {
 	title   string
+	level   int
 	pageIdx int
 	y       float64 // PDF coordinates, measured from the page bottom
 }
@@ -145,12 +315,13 @@ type layouter struct {
 	outline  []outlineEntry
 	usage    *fontUsage
 	hasCover bool
+	// contentsPages are the page indexes a Contents block reserved,
+	// filled once every heading has been placed.
+	contentsPages []int
 }
 
 // layout lays doc out on pw x ph pages and returns the finished pages,
-// the bookmark outline, and (for a FontMontserrat document) the
-// glyphs it actually used always a non-nil, possibly empty tracker,
-// so writer.go never needs a nil check.
+// the bookmark outline, and the glyphs it actually used.
 func layout(doc Document, pw, ph float64) ([]*page, []outlineEntry, *fontUsage) {
 	l := &layouter{
 		doc: doc, pw: pw, ph: ph, avail: pw - marginLeft - marginRight,
@@ -167,8 +338,12 @@ func layout(doc Document, pw, ph float64) ([]*page, []outlineEntry, *fontUsage) 
 			l.heading(v)
 		case Paragraph:
 			l.paragraph(v)
+		case ListItem:
+			l.listItem(v)
 		case Table:
 			l.table(v)
+		case Contents:
+			l.reserveContents()
 		case PageBreak:
 			if l.y > l.contentTop() {
 				l.newPage()
@@ -176,14 +351,113 @@ func layout(doc Document, pw, ph float64) ([]*page, []outlineEntry, *fontUsage) 
 		}
 	}
 
+	l.fillContents(l.contentsPages)
 	l.footers()
 	return l.pages, l.outline, l.usage
 }
 
-// face returns the measurement/drawing face for the document's own
-// FontFamily at the given weight.
+// reserveContents reserves the contents pages at the Contents block's
+// position: they start on a fresh page, and the next block starts on a
+// fresh page after them. A second Contents block reserves nothing.
+func (l *layouter) reserveContents() {
+	if l.contentsPages != nil {
+		return
+	}
+	n := l.contentsPageCount()
+	if n == 0 {
+		return
+	}
+	if l.y > l.contentTop() {
+		l.newPage()
+	}
+	l.contentsPages = []int{len(l.pages) - 1}
+	for i := 1; i < n; i++ {
+		l.newPage()
+		l.contentsPages = append(l.contentsPages, len(l.pages)-1)
+	}
+	l.newPage()
+}
+
+// contentsPageCount returns how many contents pages the document's
+// level-2 headings need. It is known before layout because every
+// level-2 heading becomes exactly one contents line.
+func (l *layouter) contentsPageCount() int {
+	n := 0
+	for _, b := range l.doc.Blocks {
+		if h, ok := b.(Heading); ok && h.Level == 2 {
+			n++
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	per := l.contentsPerPage()
+	return (n + per - 1) / per
+}
+
+func (l *layouter) contentsPerPage() int {
+	avail := l.contentBottomLimit() - l.contentTop() - contentsTitleBlock
+	per := int(avail / contentsRowHeight)
+	if per < 1 {
+		per = 1
+	}
+	return per
+}
+
+// fillContents draws the reserved contents pages once layout knows
+// where every level-2 heading landed: its title, a dotted leader, the
+// 1-based page number the footer also prints, and a link annotation
+// to the same destination its bookmark uses.
+func (l *layouter) fillContents(pages []int) {
+	if len(pages) == 0 {
+		return
+	}
+	var entries []outlineEntry
+	for _, e := range l.outline {
+		if e.level == 2 {
+			entries = append(entries, e)
+		}
+	}
+	per := l.contentsPerPage()
+	rightEdge := l.pw - marginRight
+	numW := textWidth("0000", bodySize, l.face(false))
+	dotW := textWidth(".", bodySize, l.face(false))
+	for pi, pageIdx := range pages {
+		p := l.pages[pageIdx]
+		y := l.contentTop()
+		if pi == 0 {
+			p.text(marginLeft, y+h2Size*0.82, h2Size, true, 0, contentsTitle)
+		}
+		y += contentsTitleBlock
+		start := pi * per
+		end := start + per
+		if end > len(entries) {
+			end = len(entries)
+		}
+		for _, e := range entries[start:end] {
+			label := fmt.Sprintf("%d", e.pageIdx+1)
+			title := truncateToWidth(e.title, bodySize, l.face(false), l.avail-numW-24)
+			baseline := y + bodySize*0.82
+			p.text(marginLeft, baseline, bodySize, false, 0, title)
+			titleEnd := marginLeft + textWidth(title, bodySize, l.face(false)) + 6
+			numX := rightEdge - textWidth(label, bodySize, l.face(false))
+			if dots := int((numX - 6 - titleEnd) / dotW); dots > 0 {
+				p.text(titleEnd, baseline, bodySize, false, 0.6, strings.Repeat(".", dots))
+			}
+			p.text(numX, baseline, bodySize, false, 0, label)
+			p.links = append(p.links, pageLink{
+				x1: marginLeft, y1: l.ph - y - contentsRowHeight + 4,
+				x2: rightEdge, y2: l.ph - y + 2,
+				pageIdx: e.pageIdx, y: e.y,
+			})
+			y += contentsRowHeight
+		}
+	}
+}
+
+// face returns the measurement and drawing face for the given weight.
 func (l *layouter) face(bold bool) face {
-	return face{family: l.doc.FontFamily, bold: bold}
+	return face{bold: bold}
 }
 
 // contentTop and contentBottomLimit are the vertical bounds every
@@ -206,7 +480,7 @@ func (l *layouter) contentBottomLimit() float64 {
 }
 
 func (l *layouter) newPage() {
-	p := &page{ph: l.ph, family: l.doc.FontFamily, usage: l.usage}
+	p := &page{ph: l.ph, usage: l.usage}
 	l.pages = append(l.pages, p)
 	l.cur = p
 	if l.hasCover {
@@ -269,7 +543,7 @@ func (l *layouter) drawHeaderBand() {
 // Title with no newline draws as a single row at coverTitleSize, same
 // as before two-row support existed.
 func (l *layouter) addCoverPage() {
-	p := &page{ph: l.ph, family: l.doc.FontFamily, usage: l.usage, isCover: true}
+	p := &page{ph: l.ph, usage: l.usage, isCover: true}
 	l.pages = append(l.pages, p)
 	cx := l.pw / 2
 
@@ -278,28 +552,28 @@ func (l *layouter) addCoverPage() {
 	drawLogo(&p.buf, l.ph, cx-logoW/2, logoTop, coverLogoHeight)
 
 	y := logoTop + coverLogoHeight + 30
+	// centered draws text centered on the page, wrapped to the
+	// printable width.
+	centered := func(text string, size float64, bold bool, gray float64) {
+		for _, line := range wrap(text, size, l.face(bold), l.avail) {
+			p.text(cx-textWidth(line, size, l.face(bold))/2, y+size*0.82, size, bold, gray, line)
+			y += leadingFor(size)
+		}
+	}
+
 	line1, line2, twoRows := strings.Cut(l.doc.Title, "\n")
-
-	lw1 := textWidth(line1, coverTitleSize, l.face(true))
-	p.text(cx-lw1/2, y+coverTitleSize*0.82, coverTitleSize, true, 0, line1)
-	y += leadingFor(coverTitleSize)
-
+	centered(line1, coverTitleSize, true, 0)
 	if twoRows {
-		lw2 := textWidth(line2, coverTitleSize2, l.face(true))
-		p.text(cx-lw2/2, y+coverTitleSize2*0.82, coverTitleSize2, true, 0.15, line2)
-		y += leadingFor(coverTitleSize2)
+		centered(line2, coverTitleSize2, true, 0.15)
 	}
 	y += 10
 
 	if l.doc.Subject != "" {
-		lw := textWidth(l.doc.Subject, coverSubjectSize, l.face(false))
-		p.text(cx-lw/2, y+coverSubjectSize*0.82, coverSubjectSize, false, 0.25, l.doc.Subject)
-		y += leadingFor(coverSubjectSize) + 8
+		centered(l.doc.Subject, coverSubjectSize, false, 0.25)
+		y += 8
 	}
 	if !l.doc.CreationDate.IsZero() {
-		text := "Generated " + l.doc.CreationDate.UTC().Format(time.RFC3339)
-		lw := textWidth(text, coverMetaSize, l.face(false))
-		p.text(cx-lw/2, y+coverMetaSize*0.82, coverMetaSize, false, 0.4, text)
+		centered("Generated "+l.doc.CreationDate.UTC().Format(time.RFC3339), coverMetaSize, false, 0.4)
 	}
 }
 
@@ -335,36 +609,81 @@ func (l *layouter) heading(h Heading) {
 		return
 	}
 
-	lines := wrap(h.Text, h2Size, l.face(true), l.avail)
-	lead := leadingFor(h2Size)
+	size, level := float64(h2Size), 2
+	if h.Level >= 3 {
+		size, level = h3Size, 3
+	}
+	lines := wrap(h.Text, size, l.face(true), l.avail)
+	lead := leadingFor(size)
 	if l.y > l.contentTop() {
 		l.y += 11
 	}
 	l.ensure(float64(len(lines))*lead + headingOrphanGuard)
 	l.outline = append(l.outline, outlineEntry{
 		title:   h.Text,
+		level:   level,
 		pageIdx: len(l.pages) - 1,
-		y:       l.ph - l.y + h2Size,
+		y:       l.ph - l.y + size,
 	})
 	for _, line := range lines {
-		l.cur.text(marginLeft, l.y+h2Size*0.82, h2Size, true, 0, line)
+		l.cur.text(marginLeft, l.y+size*0.82, size, true, 0, line)
 		l.y += lead
 	}
 	l.y += 2.5
-	l.cur.hline(marginLeft, l.pw-marginRight, l.y, 0.5, 0.72)
+	if level == 2 {
+		l.cur.hline(marginLeft, l.pw-marginRight, l.y, 0.5, 0.72)
+	}
 	l.y += 8
 }
 
 func (l *layouter) paragraph(p Paragraph) {
 	lead := leadingFor(bodySize)
 	for _, para := range strings.Split(p.Text, "\n") {
-		for _, line := range wrap(para, bodySize, l.face(false), l.avail) {
+		lines := wrap(para, bodySize, l.face(false), l.avail)
+		ll := prepareLinks(para, lines)
+		for k, line := range lines {
 			l.ensure(lead)
-			l.cur.text(marginLeft, l.y+bodySize*0.82, bodySize, false, 0, line)
+			baseline := l.y + bodySize*0.82
+			l.cur.text(marginLeft, baseline, bodySize, false, 0, line)
+			l.linkLine(l.cur, ll, lines, k, marginLeft, baseline, bodySize, l.face(false))
 			l.y += lead
 		}
 	}
 	l.y += 7
+}
+
+// listItem draws one bullet and its wrapped text with a hanging indent.
+func (l *layouter) listItem(it ListItem) {
+	lead := leadingFor(bodySize)
+	lines := wrap(it.Text, bodySize, l.face(false), l.avail-listIndent)
+	ll := prepareLinks(it.Text, lines)
+	for i, line := range lines {
+		l.ensure(lead)
+		if i == 0 {
+			l.cur.text(marginLeft+3, l.y+bodySize*0.82, bodySize, false, 0, "\u2022")
+		}
+		baseline := l.y + bodySize*0.82
+		l.cur.text(marginLeft+listIndent, baseline, bodySize, false, 0, line)
+		l.linkLine(l.cur, ll, lines, i, marginLeft+listIndent, baseline, bodySize, l.face(false))
+		l.y += lead
+	}
+	l.y += 2
+}
+
+// tableFontSize is a table's type size, by column count: a narrow
+// key/value table reads at near body size, a wide inventory table
+// shrinks so its columns fit the page.
+func tableFontSize(cols int) float64 {
+	switch {
+	case cols <= 2:
+		return 8
+	case cols <= 4:
+		return 7
+	case cols <= 7:
+		return 6
+	default:
+		return 5
+	}
 }
 
 func (l *layouter) table(t Table) {
@@ -378,8 +697,9 @@ func (l *layouter) table(t Table) {
 		return
 	}
 
+	size := tableFontSize(cols)
 	widths := l.columnWidths(t, cols)
-	lead := leadingFor(tableSize)
+	lead := leadingFor(size)
 
 	// wrapped holds every row's cells pre-wrapped to their column, so
 	// a row's height is known before anything is drawn.
@@ -393,7 +713,7 @@ func (l *layouter) table(t Table) {
 			if c < len(row) {
 				cell = row[c]
 			}
-			cells[c] = wrap(cell, tableSize, l.face(false), widths[c]-2*cellPadX)
+			cells[c] = wrap(cell, size, l.face(false), widths[c]-2*cellPadX)
 			if n := len(cells[c]); n > maxLines {
 				maxLines = n
 			}
@@ -412,7 +732,7 @@ func (l *layouter) table(t Table) {
 			if c < len(t.Columns) {
 				cell = t.Columns[c]
 			}
-			headerLines[c] = wrap(cell, tableSize, l.face(true), widths[c]-2*cellPadX)
+			headerLines[c] = wrap(cell, size, l.face(true), widths[c]-2*cellPadX)
 			if n := len(headerLines[c]); n > maxLines {
 				maxLines = n
 			}
@@ -425,21 +745,43 @@ func (l *layouter) table(t Table) {
 		firstRowH = heights[0]
 	}
 	l.ensure(headerH + firstRowH)
-	l.drawHeader(t, headerLines, widths, headerH, lead)
+	segTop := l.y
+	l.drawHeader(t, headerLines, widths, headerH, lead, size)
 
 	for i := range t.Rows {
 		if l.y+heights[i] > l.contentBottomLimit() && l.y > l.contentTop() {
+			l.drawBorders(widths, segTop, l.y)
 			l.newPage()
-			l.drawHeader(t, headerLines, widths, headerH, lead)
+			segTop = l.y
+			l.drawHeader(t, headerLines, widths, headerH, lead, size)
 		}
-		l.drawRow(t, wrapped[i], widths, heights[i], lead)
+		l.drawRow(t, t.Rows[i], wrapped[i], widths, heights[i], lead, size)
 	}
+	l.drawBorders(widths, segTop, l.y)
 	l.y += 8
+}
+
+// drawBorders strokes the outer border and every column separator of
+// the part of a table drawn on the current page, from yTop (the top of
+// its header row) to yBottom. Row separators are drawn by drawHeader
+// and drawRow.
+func (l *layouter) drawBorders(widths []float64, yTop, yBottom float64) {
+	x := marginLeft
+	total := 0.0
+	for _, w := range widths {
+		total += w
+	}
+	l.cur.hline(x, x+total, yTop, tableBorderWidth, tableBorderGray)
+	l.cur.vline(x, yTop, yBottom, tableBorderWidth, tableBorderGray)
+	for _, w := range widths {
+		x += w
+		l.cur.vline(x, yTop, yBottom, tableBorderWidth, tableBorderGray)
+	}
 }
 
 // drawHeader draws the header band when the table has one. It is a
 // no-op for a headerless table, so a key/value block gets no band.
-func (l *layouter) drawHeader(t Table, headerLines [][]string, widths []float64, headerH, lead float64) {
+func (l *layouter) drawHeader(t Table, headerLines [][]string, widths []float64, headerH, lead, size float64) {
 	if headerH == 0 {
 		return
 	}
@@ -451,36 +793,42 @@ func (l *layouter) drawHeader(t Table, headerLines [][]string, widths []float64,
 	x := marginLeft
 	for c, lines := range headerLines {
 		for k, line := range lines {
-			l.cur.text(l.cellX(t, c, x, widths[c], line, l.face(true)), l.y+cellPadY+tableSize*0.82+float64(k)*lead,
-				tableSize, true, 0, line)
+			l.cur.text(l.cellX(t, c, x, widths[c], line, l.face(true), size), l.y+cellPadY+size*0.82+float64(k)*lead,
+				size, true, 0, line)
 		}
 		x += widths[c]
 	}
 	l.y += headerH
-	l.cur.hline(marginLeft, marginLeft+total, l.y, 0.6, 0.55)
+	l.cur.hline(marginLeft, marginLeft+total, l.y, 0.6, tableBorderGray)
 }
 
-func (l *layouter) drawRow(t Table, cells [][]string, widths []float64, rowH, lead float64) {
+func (l *layouter) drawRow(t Table, raw []string, cells [][]string, widths []float64, rowH, lead, size float64) {
 	total := 0.0
 	for _, w := range widths {
 		total += w
 	}
 	x := marginLeft
 	for c, lines := range cells {
+		var ll lineLinks
+		if c < len(raw) {
+			ll = prepareLinks(raw[c], lines)
+		}
 		for k, line := range lines {
-			l.cur.text(l.cellX(t, c, x, widths[c], line, l.face(false)), l.y+cellPadY+tableSize*0.82+float64(k)*lead,
-				tableSize, false, 0, line)
+			cx := l.cellX(t, c, x, widths[c], line, l.face(false), size)
+			base := l.y + cellPadY + size*0.82 + float64(k)*lead
+			l.cur.text(cx, base, size, false, 0, line)
+			l.linkLine(l.cur, ll, lines, k, cx, base, size, l.face(false))
 		}
 		x += widths[c]
 	}
 	l.y += rowH
-	l.cur.hline(marginLeft, marginLeft+total, l.y, 0.4, 0.86)
+	l.cur.hline(marginLeft, marginLeft+total, l.y, tableBorderWidth, tableBorderGray)
 }
 
 // cellX returns a cell line's x, honouring the column's alignment.
-func (l *layouter) cellX(t Table, col int, x, w float64, line string, f face) float64 {
+func (l *layouter) cellX(t Table, col int, x, w float64, line string, f face, size float64) float64 {
 	if col < len(t.Align) && t.Align[col] == AlignRight {
-		return x + w - cellPadX - textWidth(line, tableSize, f)
+		return x + w - cellPadX - textWidth(line, size, f)
 	}
 	return x + cellPadX
 }
@@ -495,17 +843,18 @@ func (l *layouter) cellX(t Table, col int, x, w float64, line string, f face) fl
 // ones keep theirs. Any slack left over is handed back to the capped
 // columns in proportion, so the table always spans the full width.
 func (l *layouter) columnWidths(t Table, cols int) []float64 {
+	size := tableFontSize(cols)
 	natural := make([]float64, cols)
 	for c := 0; c < cols; c++ {
 		w := 0.0
 		if c < len(t.Columns) {
-			w = textWidth(t.Columns[c], tableSize, l.face(true))
+			w = textWidth(t.Columns[c], size, l.face(true))
 		}
 		for _, row := range t.Rows {
 			if c >= len(row) {
 				continue
 			}
-			if cw := textWidth(row[c], tableSize, l.face(false)); cw > w {
+			if cw := textWidth(row[c], size, l.face(false)); cw > w {
 				w = cw
 			}
 		}
@@ -528,14 +877,39 @@ func (l *layouter) columnWidths(t Table, cols int) []float64 {
 	if float64(cols)*floor > l.avail {
 		floor = l.avail / float64(cols)
 	}
+	// floors keeps every header word on one line: a column is never
+	// narrowed below its own widest header word, so a label such as
+	// "Resources" cannot be split mid-word. Long cell content still
+	// wraps (and hard-splits) inside the column; nothing is clipped.
+	// When the header words alone cannot fit the printable width, the
+	// uniform floor applies instead.
+	floors := make([]float64, cols)
+	floorSum := 0.0
+	for c := range floors {
+		floors[c] = floor
+		if c < len(t.Columns) {
+			if hw := widestWord(t.Columns[c], size, l.face(true)) + 2*cellPadX; hw > floors[c] {
+				floors[c] = hw
+			}
+		}
+		if floors[c] > natural[c] {
+			floors[c] = natural[c]
+		}
+		floorSum += floors[c]
+	}
+	if floorSum > l.avail {
+		for c := range floors {
+			floors[c] = floor
+		}
+	}
 
 	widthsAt := func(cap float64) ([]float64, float64) {
 		out := make([]float64, cols)
 		sum := 0.0
 		for c, n := range natural {
 			w := cap
-			if w < floor {
-				w = floor
+			if w < floors[c] {
+				w = floors[c]
 			}
 			if w > n {
 				w = n
@@ -581,6 +955,17 @@ func (l *layouter) columnWidths(t Table, cols int) []float64 {
 	return widths
 }
 
+// widestWord returns the width of s's widest space-separated word.
+func widestWord(s string, size float64, f face) float64 {
+	w := 0.0
+	for _, word := range strings.Fields(s) {
+		if ww := textWidth(word, size, f); ww > w {
+			w = ww
+		}
+	}
+	return w
+}
+
 // footers stamps the running footer onto every page once the total
 // page count is known every page except the cover, which has none.
 //
@@ -616,29 +1001,59 @@ func (l *layouter) footers() {
 		top := l.ph - marginBottom - footerBandHeight + 14
 		p.hline(marginLeft, l.pw-marginRight, top-footerRuleGap, 0.4, 0.8)
 
+		// leftEnd[k] is where left row k ends, so the right row on the
+		// same line never runs into it.
+		var leftEnd [maxFooterRows]float64
 		if left := l.doc.FooterLeft; left != "" {
-			line0, line1, _ := strings.Cut(left, "\n")
-			p.text(marginLeft, top, footerSize, false, 0.45, truncateToWidth(line0, footerSize, l.face(false), l.avail*0.5))
-			if line1 != "" {
-				p.text(marginLeft, top+lineGap, footerSize, false, 0.45, truncateToWidth(line1, footerSize, l.face(false), l.avail*0.5))
+			for k, line := range footerRows(left) {
+				line = truncateToWidth(line, footerSize, l.face(false), l.avail*0.5)
+				y := top + float64(k)*lineGap
+				leftEnd[k] = marginLeft + textWidth(line, footerSize, l.face(false))
+				p.text(marginLeft, y, footerSize, false, 0.45, line)
+				l.linkLine(p, prepareLinks(line, []string{line}), []string{line}, 0, marginLeft, y, footerSize, l.face(false))
 			}
 		}
-		if right := l.doc.FooterRight; right != "" {
-			line := truncateToWidth(right, footerSize, l.face(false), l.avail*0.65)
-			p.text(l.pw-marginRight-textWidth(line, footerSize, l.face(false)), top, footerSize, false, 0.45, line)
+		rightRows := footerRows(l.doc.FooterRight)
+		for k, line := range rightRows {
+			room := l.pw - marginRight - leftEnd[k] - footerGap
+			if leftEnd[k] == 0 {
+				room = l.avail
+			}
+			line = truncateToWidth(line, footerSize, l.face(false), room)
+			x := l.pw - marginRight - textWidth(line, footerSize, l.face(false))
+			y := top + float64(k)*lineGap
+			p.text(x, y, footerSize, false, 0.45, line)
+			l.linkLine(p, prepareLinks(line, []string{line}), []string{line}, 0, x, y, footerSize, l.face(false))
 		}
 
 		label := fmt.Sprintf("Page %d of %d", i+1, n)
 		labelW := textWidth(label, footerSize, l.face(false))
-		y2 := top + lineGap
+		pageRow := len(rightRows)
+		if pageRow < 1 {
+			pageRow = 1
+		}
+		y2 := top + float64(pageRow)*lineGap
 		p.text(l.pw-marginRight-labelW, y2, footerSize, false, 0.45, label)
 		if !l.doc.CreationDate.IsZero() {
-			ts := l.doc.CreationDate.UTC().Format(time.RFC3339)
+			ts := "Document created on " + l.doc.CreationDate.UTC().Format(time.RFC3339)
 			tsW := textWidth(ts, footerSize, l.face(false))
 			const gap = 10.0
 			p.text(l.pw-marginRight-labelW-gap-tsW, y2, footerSize, false, 0.45, ts)
 		}
 	}
+}
+
+// footerRows splits a footer string into its rows, at most
+// maxFooterRows; an empty string has none.
+func footerRows(s string) []string {
+	if s == "" {
+		return nil
+	}
+	rows := strings.Split(s, "\n")
+	if len(rows) > maxFooterRows {
+		rows = rows[:maxFooterRows]
+	}
+	return rows
 }
 
 // wrap breaks s into lines no wider than maxW, splitting on spaces and
@@ -652,6 +1067,10 @@ func wrap(s string, size float64, f face, maxW float64) []string {
 	if maxW <= 0 {
 		return []string{s}
 	}
+	// A column sized to exactly a word's width (columnWidths adds and
+	// later subtracts the same padding) can come back a rounding error
+	// narrower than the word; the tolerance keeps such a word whole.
+	maxW += wrapTolerance
 	if textWidth(s, size, f) <= maxW {
 		return []string{s}
 	}

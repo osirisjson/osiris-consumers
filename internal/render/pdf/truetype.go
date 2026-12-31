@@ -9,7 +9,7 @@
 // platform 3 encoding 1 Windows, Unicode BMP).
 //
 // This is read-only, build-time use over a font file this package
-// controls (see montserrat.go); it does not aim to parse an arbitrary
+// controls (see jetbrainsmono.go); it does not aim to parse an arbitrary
 // caller-supplied font, so it rejects anything the embedded assets
 // themselves do not need (a composite glyf outline, a variable font's
 // "fvar", CFF/OpenType-CFF2 outlines, a format-12 cmap subtable for
@@ -241,8 +241,7 @@ func (f *ttfFont) glyphIndex(r rune) (uint16, bool) {
 }
 
 // advanceWidth1000 returns gid's advance width scaled to 1000 units
-// per em the text-space convention this package's layout engine
-// already uses for the base-14 metrics in font.go.
+// per em, the text-space convention the layout engine uses.
 func (f *ttfFont) advanceWidth1000(gid uint16) int {
 	if int(gid) >= len(f.widths) {
 		return int(f.widths[0]) * 1000 / int(f.unitsPerEm)

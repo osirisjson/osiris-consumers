@@ -1,24 +1,27 @@
 // Tests for the hand-rolled TTF parser, against the two real embedded
-// Montserrat files not a synthetic font, so these are the actual
+// JetBrains Mono files not a synthetic font, so these are the actual
 // bytes writer.go will put in a PDF's FontFile2 stream.
 package pdf
 
-import "testing"
+import (
+	"bytes"
+	"testing"
+)
 
-func TestEmbeddedMontserratParsesWithSaneMetrics(t *testing.T) {
+func TestEmbeddedFontParsesWithSaneMetrics(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		f    *ttfFont
 	}{
-		{"Regular", montserratRegular},
-		{"Bold", montserratBold},
+		{"Regular", jetBrainsMonoRegular},
+		{"Bold", jetBrainsMonoBold},
 	} {
 		f := tc.f
 		if f.unitsPerEm == 0 {
 			t.Errorf("%s: unitsPerEm is 0", tc.name)
 		}
 		if f.numGlyphs < 1000 {
-			t.Errorf("%s: numGlyphs = %d, implausibly low for Montserrat", tc.name, f.numGlyphs)
+			t.Errorf("%s: numGlyphs = %d, implausibly low for JetBrains Mono", tc.name, f.numGlyphs)
 		}
 		if len(f.widths) != f.numGlyphs {
 			t.Errorf("%s: got %d widths, want %d (one per glyph)", tc.name, len(f.widths), f.numGlyphs)
@@ -32,9 +35,9 @@ func TestEmbeddedMontserratParsesWithSaneMetrics(t *testing.T) {
 	}
 }
 
-func TestEmbeddedMontserratResolvesASCIILetters(t *testing.T) {
+func TestEmbeddedFontResolvesASCIILetters(t *testing.T) {
 	for _, r := range []rune{'A', 'W', 'i', 'g', '0', ' ', '?'} {
-		gid, ok := montserratRegular.glyphIndex(r)
+		gid, ok := jetBrainsMonoRegular.glyphIndex(r)
 		if !ok {
 			t.Errorf("Regular: no glyph for %q", r)
 			continue
@@ -45,40 +48,32 @@ func TestEmbeddedMontserratResolvesASCIILetters(t *testing.T) {
 	}
 }
 
-func TestEmbeddedMontserratWAndINeverSameWidth(t *testing.T) {
-	// A real width table, not a monospace fallback: 'i' must be far
-	// narrower than 'W'.
-	gidW, _ := montserratRegular.glyphIndex('W')
-	gidI, _ := montserratRegular.glyphIndex('i')
-	wW := montserratRegular.advanceWidth1000(gidW)
-	wI := montserratRegular.advanceWidth1000(gidI)
-	if wI >= wW {
-		t.Errorf("'i' width %d is not narrower than 'W' width %d", wI, wW)
+// TestEmbeddedFontIsMonospaced: every printable ASCII character has the
+// same advance in both weights, so table columns line up.
+func TestEmbeddedFontIsMonospaced(t *testing.T) {
+	for _, bold := range []bool{false, true} {
+		for r := rune(' '); r <= '~'; r++ {
+			if _, ok := fontFor(bold).glyphIndex(r); !ok {
+				t.Errorf("bold=%v: no glyph for %q", bold, r)
+			}
+			if w := runeWidth(r, face{bold: bold}); w != 600 {
+				t.Errorf("bold=%v: %q is %d units wide, want 600", bold, r, w)
+			}
+		}
 	}
 }
 
-// TestEmbeddedMontserratRegularAndBoldAreDistinctFontPrograms checks
-// two embedded files are genuinely different weights, not the same
-// bytes under two names Montserrat happens to keep some glyphs'
-// advance widths identical across weight (verified independently
-// against the raw OS/2.usWeightClass field: 400 for Regular, 700 for
-// Bold), so width alone cannot tell the two apart.
-func TestEmbeddedMontserratRegularAndBoldAreDistinctFontPrograms(t *testing.T) {
-	if len(montserratRegularTTF) == len(montserratBoldTTF) {
-		t.Fatal("Regular and Bold embedded as the exact same byte length suspicious")
-	}
-	gid, _ := montserratRegular.glyphIndex('M')
-	if montserratRegular.widths[gid] != montserratBold.widths[gid] {
-		// Not an error this only documents the real, verified
-		// behavior above so a future change to the embedded assets
-		// that breaks it is at least visible in a test diff.
-		t.Logf("Regular/Bold 'M' width diverged: %d vs %d", montserratRegular.widths[gid], montserratBold.widths[gid])
+// TestEmbeddedRegularAndBoldAreDistinctFontPrograms: both weights share
+// every advance width, so only the font programs tell them apart.
+func TestEmbeddedRegularAndBoldAreDistinctFontPrograms(t *testing.T) {
+	if bytes.Equal(jetBrainsMonoRegularTTF, jetBrainsMonoBoldTTF) {
+		t.Fatal("Regular and Bold embed the same font program")
 	}
 }
 
-func TestEmbeddedMontserratHasNoGlyphForUnrepresentableCJK(t *testing.T) {
-	if _, ok := montserratRegular.glyphIndex('中'); ok {
-		t.Error("Montserrat unexpectedly has a glyph for a CJK code point")
+func TestEmbeddedFontHasNoGlyphForUnrepresentableCJK(t *testing.T) {
+	if _, ok := jetBrainsMonoRegular.glyphIndex('中'); ok {
+		t.Error("JetBrains Mono unexpectedly has a glyph for a CJK code point")
 	}
 }
 
@@ -89,7 +84,7 @@ func TestParseTTFRejectsGarbage(t *testing.T) {
 }
 
 func TestParseTTFRejectsTruncatedHeader(t *testing.T) {
-	if _, err := parseTTF(montserratRegularTTF[:40]); err == nil {
+	if _, err := parseTTF(jetBrainsMonoRegularTTF[:40]); err == nil {
 		t.Fatal("a truncated font was accepted")
 	}
 }
