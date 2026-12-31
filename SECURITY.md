@@ -98,8 +98,7 @@ API calls. The security-relevant surface is:
 - Keep dependencies minimal. The core is standard-library first.
   Pin versions in `go.mod` and review `go.sum` changes.
 - Run `go vet ./...`, `go test ./...`, and `go test -race ./...` before
-  opening a PR. CI additionally runs `govulncheck` and a
-  repository-hygiene scan.
+  opening a PR. CI additionally runs `govulncheck`.
 - All changes land by reviewed pull request. Changes to escaping, file
   finalization, or the validation boundary require maintainer review.
 - Release binaries are built from a protected tag with `-trimpath` and

@@ -2,10 +2,12 @@
 # The osiris-producers repository owns them (synthetic data, one
 # expected document per OSIRIS JSON Producer scenario and purpose);
 # keeping a copy here would only drift from the source. The provider,
-# facade and graph tests read them, so before running `go test ./...`
-# copy the OSIRIS JSON Producer's testdata/osiris/ tree to
-# testdata/osiris/ in this repository.
+# facade and graph tests read them. The official OSIRIS JSON examples
+# come from the osiris repository the same way. scripts/fetch_fixtures.sh
+# fetches both at a pinned commit; run it before `go test ./...`.
 testdata/osiris/
+testdata/osiris-examples/
+testdata/.fetch/
 
 # Go workspace files (single-module repo; a workspace is a local choice).
 go.work
