@@ -1,3 +1,6 @@
+// This file tests when the Cisco NX-OS enrichment applies to a
+// document.
+
 package nxos
 
 import (

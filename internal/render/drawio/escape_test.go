@@ -1,3 +1,5 @@
+// This file tests the draw.io XML escaping of untrusted document text.
+
 package drawio
 
 import (

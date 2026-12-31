@@ -1,3 +1,6 @@
+// This file tests the report and draw.io page each Cisco ACI fabric
+// switch gets of its own.
+
 package apic
 
 import (

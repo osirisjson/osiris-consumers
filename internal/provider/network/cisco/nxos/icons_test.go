@@ -1,3 +1,5 @@
+// This file tests the draw.io icon chosen for a Cisco Nexus model.
+
 package nxos
 
 import "testing"

@@ -241,8 +241,8 @@ func TestHubCrossSubscriptionBucketUsesCatalogName(t *testing.T) {
 	}
 }
 
-// TestSpokeCrossSubscriptionBucketUsesCatalogName: the spoke document groups its hub stub
-// the same way, from its own catalog.
+// TestSpokeCrossSubscriptionBucketUsesCatalogName: the spoke
+// document groups its hub stub the same way, from its own catalog.
 func TestSpokeCrossSubscriptionBucketUsesCatalogName(t *testing.T) {
 	cells, _, _, _ := page(t, azureFixture)
 	const hub = "00000000-0000-4000-8000-000000000011"

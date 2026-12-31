@@ -1,9 +1,8 @@
 // This file colors the confirmed-panel port markers by a
 // network.router.port resource's own resource-level Status. Unlike
-// Cisco NX-OS's own binary active/inactive marker (that OSIRIS JSON
-// Producer's real fixtures never carried a meaningfully different third
-// state), this OSIRIS JSON Producer's own real data carries "degraded"
-// as a genuinely distinct, common state (a port that is
+// Cisco NX-OS's own binary active/inactive marker, the OSIRIS JSON
+// Producer for Cisco Catalyst SD-WAN Manager also reports "degraded" as
+// a distinct, common state (a port that is
 // administratively down or otherwise not passing traffic, distinct from
 // a fully inactive one), so it gets its own color rather than folding
 // into the neutral fallback.

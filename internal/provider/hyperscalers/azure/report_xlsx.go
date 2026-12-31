@@ -104,8 +104,9 @@ func connectionsSheet(rows []ConnectionRow) xlsx.Sheet {
 	return s
 }
 
-// A scoped workbook adds each group's selection role and its member and
-// child counts in the snapshot, before filtering.
+// groupsSheet lists every group. A scoped workbook adds each group's
+// selection role and its member and child counts in the snapshot,
+// before filtering.
 func groupsSheet(rows []GroupRow, sel *scope.Selection) xlsx.Sheet {
 	s := xlsx.Sheet{
 		Name:   "Groups",

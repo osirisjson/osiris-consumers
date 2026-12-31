@@ -1,3 +1,6 @@
+// This file tests the .xlsx companion workbook of the Cisco Catalyst
+// SD-WAN Manager report.
+
 package catalystsdwanmanager
 
 import (

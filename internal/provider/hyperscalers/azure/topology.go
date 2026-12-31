@@ -830,7 +830,7 @@ type edgeClass struct {
 	fontColor   string
 	strokeWidth string
 	dashed      bool
-	dashPattern string // only used when dashed is true; "" draws.io's own default dash
+	dashPattern string // only used when dashed is true; "" is draw.io's own default dash
 }
 
 // edgeClassify maps "connection.Type|source.Type|target.Type" (every
@@ -921,14 +921,14 @@ func connectionDetail(connType string, raw json.RawMessage) string {
 }
 
 // arrowsForDirection returns the draw.io startArrow/endArrow value for
-// a connection's own "direction" field. "forward" draws.io's edge
-// already runs source -> target, so the arrowhead sits at the target
-// end (endArrow); "reverse" is the same line with the asserted
+// a connection's own "direction" field. "forward" is draw.io's default:
+// the edge already runs source -> target, so the arrowhead sits at the
+// target end (endArrow); "reverse" is the same line with the asserted
 // direction running target -> source, so the arrowhead sits at the
 // source end (startArrow) instead of reversing the line itself;
 // "bidirectional" gets both; empty or any other value (the document
-// omitted it, or a future value this package has not seen) gets
-// neither never invented.
+// omitted it, or a future value this package has not seen) gets neither
+// never invented.
 func arrowsForDirection(direction string) (startArrow, endArrow string) {
 	switch direction {
 	case "forward":

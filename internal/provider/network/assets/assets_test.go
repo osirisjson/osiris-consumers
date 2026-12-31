@@ -1,3 +1,6 @@
+// This file checks the shared panel stencils: well-formed SVG and sound
+// geometry.
+
 package assets
 
 import (

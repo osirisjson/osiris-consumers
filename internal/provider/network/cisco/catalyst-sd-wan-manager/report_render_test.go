@@ -1,3 +1,5 @@
+// This file tests the Cisco Catalyst SD-WAN Manager Markdown report.
+
 package catalystsdwanmanager
 
 import (

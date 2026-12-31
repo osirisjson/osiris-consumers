@@ -149,9 +149,10 @@ const (
 
 // scopeSteps is the one-hop closure: step 1 looks only at the seeds,
 // step 2 at every kept resource that can attach to a subnet, step 3 at
-// every kept subnet, step 4 at the seeds and every kept subnet. C4 keys on the association's connection type,
-// never on the endpoint type: a NAT gateway and an ExpressRoute gateway
-// are both network.gateway, and only the association adds one.
+// every kept subnet, step 4 at the seeds and every kept subnet. C4 keys
+// on the association's connection type, never on the endpoint type: a
+// NAT gateway and an ExpressRoute gateway are both network.gateway, and
+// only the association adds one.
 var scopeSteps = []scope.Step{
 	{
 		Seeds: true,

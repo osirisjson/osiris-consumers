@@ -1,3 +1,6 @@
+// This file tests the .xlsx companion workbook of the Microsoft Azure
+// report.
+
 package azure
 
 import (

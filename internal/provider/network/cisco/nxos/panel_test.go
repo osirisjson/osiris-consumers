@@ -1,3 +1,5 @@
+// This file tests which Cisco Nexus models have a confirmed panel.
+
 package nxos
 
 import (

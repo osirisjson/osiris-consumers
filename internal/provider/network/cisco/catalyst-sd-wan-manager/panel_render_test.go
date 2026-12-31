@@ -1,3 +1,5 @@
+// This file pins the port anchors of the confirmed router panel.
+
 package catalystsdwanmanager
 
 import "testing"

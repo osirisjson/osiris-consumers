@@ -698,9 +698,9 @@ func (r *TopologyRenderer) subnetNSGBadges(idx *hierarchyIndex, subnetID, subnet
 // siblingNSGBadges returns one badge, a sibling of anchorID positioned
 // at anchorGeom's own bottom-left corner, for every
 // network.security.group a real association edge (nsgAssociationTypes)
-// connects to anchorID, used for a NIC drawn inside a VM wrapper (there is no container to
-// nest a badge inside; the NIC is a plain icon, so the badge sits next
-// to it instead, in the same parent).
+// connects to anchorID, used for a NIC drawn inside a VM wrapper (there
+// is no container to nest a badge inside; the NIC is a plain icon, so
+// the badge sits next to it instead, in the same parent).
 func (r *TopologyRenderer) siblingNSGBadges(idx *hierarchyIndex, anchorID string, anchorGeom rect, parentCellID string, nsgBadgeSeq map[string]int) []placedNode {
 	var badges []placedNode
 	for _, nbID := range r.associatedVia(anchorID, "network.security.group", nsgAssociationTypes...) {

@@ -1,3 +1,5 @@
+// This file tests how the Cisco NX-OS topology page size is chosen.
+
 package nxos
 
 import "testing"

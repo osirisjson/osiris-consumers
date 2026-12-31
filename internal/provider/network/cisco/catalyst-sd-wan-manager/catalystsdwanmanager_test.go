@@ -1,3 +1,6 @@
+// This file tests when the Cisco Catalyst SD-WAN Manager enrichment
+// applies to a document.
+
 package catalystsdwanmanager
 
 import (

@@ -176,9 +176,9 @@ type InterfaceInfo struct {
 // BSSIDInfo is one osiris.hpe.arubacentral.bssid resource: one
 // broadcast BSSID of one radio on one access point. Device is the
 // owning access point's display name, resolved the same way as
-// InterfaceInfo.Device (access point -> radio -> BSSID). RadioNumber and ClientCount are "(absent)"
-// when the document didn't report them for this BSSID, not every
-// BSSID resource in a real document carries both.
+// InterfaceInfo.Device (access point -> radio -> BSSID). RadioNumber and
+// ClientCount are "(absent)" when the document did not report them for
+// this BSSID; not every BSSID resource carries both.
 type BSSIDInfo struct {
 	Device, BSSID, MACAddress string
 	WLANName                  string

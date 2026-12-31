@@ -1,3 +1,6 @@
+// This file tests the Microsoft Azure report model: categories,
+// hierarchy, subscriptions, regions and evidence collections.
+
 package azure
 
 import (

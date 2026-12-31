@@ -1,3 +1,6 @@
+// This file tests the Microsoft Azure icon, stencil and hidden-type
+// lookups.
+
 package azure
 
 import (
