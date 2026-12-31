@@ -52,7 +52,7 @@ func TestXLSXRenderEmitsEverySheet(t *testing.T) {
 	zr := renderXLSX(t, m)
 
 	wb := xlsxPart(t, zr, "xl/workbook.xml")
-	for _, want := range []string{"Faults", "Tenants", "VRFs", "VRF members", "EPGs", "EPG members", "Bridge domains", "Subnets", "Ports", "Neighbours"} {
+	for _, want := range []string{"Faults", "Tenants", "VRFs", "VRF members", "EPGs", "EPG members", "Bridge domains", "Subnets", "Ports", "Neighbours", "Switches"} {
 		if !strings.Contains(wb, `name="`+want+`"`) {
 			t.Errorf("workbook.xml does not declare a sheet named %q", want)
 		}
@@ -81,6 +81,7 @@ func TestXLSXRenderRowCountsMatchModel(t *testing.T) {
 		{"xl/worksheets/sheet8.xml", len(m.Subnets)},
 		{"xl/worksheets/sheet9.xml", len(m.Ports.Rows)},
 		{"xl/worksheets/sheet10.xml", len(m.Neighbours.Rows)},
+		{"xl/worksheets/sheet11.xml", len(m.Switches.Rows)},
 	}
 	for _, tc := range cases {
 		content := xlsxPart(t, zr, tc.sheetFile)

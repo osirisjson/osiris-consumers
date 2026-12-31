@@ -1,5 +1,5 @@
 // Tests for the Cisco APIC fabric topology renderer: only
-// compute.server and role-bearing (fabricNode) network.switch resources
+// controllers and role-bearing (fabricNode) network.switch resources
 // are drawn, grouped into a FABRIC CONTROLLERS swimlane and one
 // SPINE POD-N / LEAF POD-N pair of swimlanes per pod, with every edge
 // emitted before every container cell.
@@ -9,8 +9,11 @@ package apic
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -42,8 +45,8 @@ func TestBuildFabricMatchesTheReferenceFixture(t *testing.T) {
 	g := build(t, fixture)
 	controllers, pods := buildFabric(g)
 
-	if len(controllers) != 3 {
-		t.Errorf("len(controllers) = %d, want 3", len(controllers))
+	if len(controllers) != 2 {
+		t.Errorf("len(controllers) = %d, want 2 (one physical, one virtual)", len(controllers))
 	}
 	if len(pods) != 2 {
 		t.Fatalf("len(pods) = %d, want 2", len(pods))
@@ -51,8 +54,8 @@ func TestBuildFabricMatchesTheReferenceFixture(t *testing.T) {
 	if pods[0].Pod != "pod-1" || pods[1].Pod != "pod-2" {
 		t.Errorf("pod order = [%q, %q], want [pod-1, pod-2]", pods[0].Pod, pods[1].Pod)
 	}
-	wantSpines := []int{2, 2}
-	wantLeafs := []int{10, 10}
+	wantSpines := []int{2, 1}
+	wantLeafs := []int{2, 1}
 	for i, p := range pods {
 		if len(p.Spines) != wantSpines[i] {
 			t.Errorf("pods[%d].Spines = %d, want %d", i, len(p.Spines), wantSpines[i])
@@ -71,11 +74,30 @@ func TestBuildFabricExcludesRolelessNeighbourSwitches(t *testing.T) {
 	for _, p := range pods {
 		total += len(p.Spines) + len(p.Leafs)
 	}
-	// The fixture declares 51 network.switch resources; 31 are
+	// The fixture declares 11 network.switch resources; 5 are
 	// externally discovered neighbours with no properties.role and
 	// must not appear here.
-	if total != 25 {
-		t.Errorf("total role-bearing switches = %d, want 20 (51 declared minus 31 role-less neighbours)", total)
+	if total != 6 {
+		t.Errorf("total role-bearing switches = %d, want 6 (11 declared minus 5 role-less neighbours)", total)
+	}
+}
+
+// TestControllersRequireTheControllerRole: a compute.vm is a controller
+// only when its own role says so, never by its type alone.
+func TestControllersRequireTheControllerRole(t *testing.T) {
+	doc := &document.Document{Topology: document.Topology{Resources: []document.Resource{
+		{ID: "v1", Type: "compute.vm", Provider: document.Provider{Name: ProviderName}, Properties: []byte(`{"role":"controller"}`)},
+		{ID: "v2", Type: "compute.vm", Provider: document.Provider{Name: ProviderName}},
+	}}}
+	g, err := graph.Build(context.Background(), doc)
+	if err != nil {
+		t.Fatalf("indexing: %v", err)
+	}
+	if got := controllerIDs(g); len(got) != 1 || got[0] != "v1" {
+		t.Errorf("controllerIDs = %v, want [v1]", got)
+	}
+	if got := BuildReportModel(g, document.Metadata{}, "").OtherTypes; len(got) != 1 || got[0] != (KV{Key: "compute.vm", Count: 1}) {
+		t.Errorf("OtherTypes = %v, want the non-controller compute.vm", got)
 	}
 }
 
@@ -128,6 +150,64 @@ func TestRenderEmitsEveryEdgeBeforeEveryContainer(t *testing.T) {
 	}
 	if firstEdge > firstContainer {
 		t.Error("an edge cell is declared after the first container cell; containers would not render on top")
+	}
+}
+
+// TestEveryCellStaysOnThePage: content past the declared page makes
+// draw.io tile a second page. n pods span n page widths side by side
+// and one page height; nothing may reach beyond, or under the footer.
+func TestEveryCellStaysOnThePage(t *testing.T) {
+	cellRe := regexp.MustCompile(`<mxCell id="([^"]+)"[^>]*parent="1"[^>]*>\s*<mxGeometry x="(-?\d+)" y="(-?\d+)" width="(\d+)" height="(\d+)"`)
+	pageRe := regexp.MustCompile(`pageWidth="(\d+)" pageHeight="(\d+)"`)
+	num := func(s string) int { n, _ := strconv.Atoi(s); return n }
+	for _, tc := range []struct{ pods, spines, leafs, controllers int }{
+		{1, 1, 2, 1}, {1, 2, 13, 3}, {1, 2, 27, 3}, {1, 2, 39, 3}, {1, 13, 1, 20}, {1, 14, 1, 3}, {1, 45, 900, 3},
+		{2, 2, 10, 3}, {3, 4, 30, 5}, {1, 2, 5000, 3},
+	} {
+		doc := &document.Document{}
+		add := func(typ, role, nativeID string) {
+			doc.Topology.Resources = append(doc.Topology.Resources, document.Resource{
+				ID: nativeID, Type: typ, Provider: document.Provider{Name: ProviderName, NativeID: nativeID},
+				Properties: []byte(`{"role":"` + role + `"}`),
+			})
+		}
+		for i := 0; i < tc.controllers; i++ {
+			add("compute.server", "controller", fmt.Sprintf("topology/pod-1/node-%d", i))
+		}
+		for p := 1; p <= tc.pods; p++ {
+			for i := 0; i < tc.spines; i++ {
+				add("network.switch", "spine", fmt.Sprintf("topology/pod-%d/node-s%d", p, i))
+			}
+			for i := 0; i < tc.leafs; i++ {
+				add("network.switch", "leaf", fmt.Sprintf("topology/pod-%d/node-l%d", p, i))
+			}
+		}
+		g, err := graph.Build(context.Background(), doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := renderTopology(t, doc, g)
+		page := pageRe.FindStringSubmatch(out)
+		width, height := num(page[1])*tc.pods, num(page[2])
+		cells := cellRe.FindAllStringSubmatch(out, -1)
+		if len(cells) < 8 {
+			t.Fatalf("%+v: only %d top-level cells found", tc, len(cells))
+		}
+		footerTop := height
+		for _, c := range cells {
+			if c[1] == "footer-osirisjson" {
+				footerTop = num(c[3])
+			}
+		}
+		for _, c := range cells {
+			right, bottom := num(c[2])+num(c[4]), num(c[3])+num(c[5])
+			if num(c[2]) < 0 || right > width || bottom > height {
+				t.Errorf("%+v: %s ends at %d,%d, past the page %dx%d", tc, c[1], right, bottom, width, height)
+			}
+			if !strings.HasPrefix(c[1], "footer-") && bottom > footerTop {
+				t.Errorf("%+v: %s ends at %d, under the footer at %d", tc, c[1], bottom, footerTop)
+			}
+		}
 	}
 }
 

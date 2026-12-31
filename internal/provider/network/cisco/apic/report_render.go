@@ -23,7 +23,7 @@ import (
 
 // apicReportTOC is every H2 heading this renderer writes, in emission
 // order, kept in sync with Render's own section list by hand (see
-// markdown.TableOfContents' doc comment): Signature has no heading of
+// markdown.TableOfContent's doc comment): Signature has no heading of
 // its own (it goes straight under the title) and so is not listed
 // here, there would be nothing to link to. The per-pod "### Pod N"
 // and "#### Spine"/"#### Leaf" subheadings inside "Fabric architecture"
@@ -35,11 +35,14 @@ var apicReportTOC = []string{
 	"Fabric summary",
 	"Controllers",
 	"Fabric architecture",
+	"Switches",
+	"Switch artifacts",
 	"Tenants, VRFs, and EPGs",
 	"L3outs",
 	"Bridge domains and subnets",
 	"Ports",
 	"Externally discovered neighbours",
+	"Other resources",
 	"Out of scope for this report",
 }
 
@@ -60,6 +63,19 @@ type ReportRenderer struct {
 	model        ReportModel
 	artifact     time.Time
 	xlsxFileName string
+	switches     []SwitchArtifact
+}
+
+// A SwitchArtifact is one per-switch artifact set written next to this
+// report. Files is its base file name, shown literally.
+type SwitchArtifact struct {
+	Name, Model, Illustration, Files string
+}
+
+// WithSwitches sets the per-switch sets the report lists and returns r.
+func (r *ReportRenderer) WithSwitches(s []SwitchArtifact) *ReportRenderer {
+	r.switches = s
+	return r
 }
 
 // NewReportRenderer returns a renderer for model. artifactTime is
@@ -79,7 +95,7 @@ func NewReportRenderer(model ReportModel, artifactTime time.Time, xlsxFileName s
 // Render writes the Markdown report to w.
 func (r *ReportRenderer) Render(ctx context.Context, w io.Writer) error {
 	cw := render.NewCheckedWriter(w)
-	p := &apicMDPrinter{w: cw, xlsxFileName: r.xlsxFileName}
+	p := &apicMDPrinter{w: cw, xlsxFileName: r.xlsxFileName, switches: r.switches}
 
 	p.linef("# %s", reportTitle(r.model.Fabric))
 	p.blank()
@@ -96,11 +112,14 @@ func (r *ReportRenderer) Render(ctx context.Context, w io.Writer) error {
 		sectionFabricSummary,
 		sectionControllers,
 		sectionFabricSwitches,
+		func(p *apicMDPrinter, m ReportModel, _ time.Time) { p.switchList(m.Switches) },
+		sectionSwitchArtifacts,
 		sectionTenants,
 		sectionL3Outs,
 		sectionBridgeDomainsAndSubnets,
 		sectionPorts,
 		sectionNeighbours,
+		sectionOtherTypes,
 		sectionOutOfScope,
 	} {
 		if err := ctx.Err(); err != nil {
@@ -122,9 +141,9 @@ func sectionSignature(p *apicMDPrinter, m ReportModel, artifact time.Time) {
 		p.linef("| Report generated | %s |", artifact.Format(time.RFC3339))
 	}
 	p.linef("| Snapshot timestamp | %s |", markdown.TableCell(s.Timestamp))
-	p.linef("| Generator name | %s |", markdown.TableCell(s.GeneratorName))
-	p.linef("| Generator version | %s |", markdown.TableCell(s.GeneratorVersion))
-	p.linef("| Generator URL | %s |", generatorURLCell(s.GeneratorURL))
+	p.linef("| OSIRIS JSON Producer | %s |", markdown.TableCell(s.GeneratorName))
+	p.linef("| OSIRIS JSON Producer version | %s |", markdown.TableCell(s.GeneratorVersion))
+	p.linef("| OSIRIS JSON Producer URL | %s |", generatorURLCell(s.GeneratorURL))
 	p.linef("| Scope name | %s |", markdown.TableCell(s.ScopeName))
 	p.linef("| Scope description | %s |", markdown.TableCell(s.ScopeDescription))
 	p.linef("| Scope purpose | %s |", markdown.TableCell(s.ScopePurpose))
@@ -178,7 +197,7 @@ func hexOnlySHA(s string) string {
 // when the caller supplied one; falls back to a generic phrase when it
 // did not (e.g. a test rendering with no real output file in play).
 func xlsxInviteNote(p *apicMDPrinter, m ReportModel, what string) string {
-	if !m.NeedsXLSXCompanion() {
+	if !p.hasCompanion(m) {
 		return ""
 	}
 	file := "the accompanying spreadsheet (same file name, `.xlsx` extension)"
@@ -192,8 +211,8 @@ func xlsxInviteNote(p *apicMDPrinter, m ReportModel, what string) string {
 	return "The complete " + what + " is also available in " + file + " for easier sorting and filtering."
 }
 
-// sectionFaults lists every fault any controller or role-bearing
-// switch asserts, critical-first (see buildFaults), right below the
+// sectionFaults lists every fault any controller, role-bearing switch,
+// or tenant asserts, critical-first (see buildFaults), right below the
 // table of contents: OSIRIS JSON is a point-in-time snapshot document,
 // not a monitoring stream, but a fault is still immediately actionable
 // information and belongs at the top rather than buried under the
@@ -202,7 +221,7 @@ func sectionFaults(p *apicMDPrinter, m ReportModel, _ time.Time) {
 	p.line("## Faults")
 	p.blank()
 	if len(m.Faults) == 0 {
-		p.line("No faults reported by any controller or role-bearing switch in this document.")
+		p.line("No faults reported by any controller, role-bearing switch, or tenant in this document.")
 		p.blank()
 		return
 	}
@@ -305,7 +324,7 @@ func sectionControllers(p *apicMDPrinter, m ReportModel, _ time.Time) {
 		}
 	}
 	if len(rows) == 0 {
-		p.line("No `compute.server` resources in this document.")
+		p.line("No controllers (`compute.server`, or `compute.vm` with the controller role) in this document.")
 		p.blank()
 		return
 	}
@@ -366,6 +385,27 @@ func sectionFabricSwitches(p *apicMDPrinter, m ReportModel, _ time.Time) {
 			p.blank()
 		}
 	}
+}
+
+// sectionSwitchArtifacts lists the per-switch sets written with this
+// report, one per leaf and spine.
+func sectionSwitchArtifacts(p *apicMDPrinter, _ ReportModel, _ time.Time) {
+	p.line("## Switch artifacts")
+	p.blank()
+	if len(p.switches) == 0 {
+		p.line("No per-switch artifacts were written with this report.")
+		p.blank()
+		return
+	}
+	p.line("One report (Markdown, PDF, spreadsheet) and one topology file per leaf and spine, next to this file.")
+	p.blank()
+	p.line("| Switch | Model | Topology illustration | File name |")
+	p.line("| --- | --- | --- | --- |")
+	for _, s := range p.switches {
+		p.linef("| %s | %s | %s | `%s` |", markdown.TableCell(s.Name), markdown.TableCell(s.Model),
+			markdown.TableCell(s.Illustration), strings.NewReplacer("`", "", "|", "").Replace(s.Files))
+	}
+	p.blank()
 }
 
 // podLabel returns the pod's display number (the "pod-N" identifier
@@ -477,7 +517,7 @@ func sectionNeighbours(p *apicMDPrinter, m ReportModel, _ time.Time) {
 		p.blank()
 		return
 	}
-	p.linef("%d neighbour(s) observed in this snapshot: devices LLDP/CDP discovered beyond the fabric's own controllers and switches, carrying only a chassis identifier and discovery method, never a role or name.", n.Total)
+	p.linef("%d neighbour(s) observed in this snapshot: devices LLDP/CDP discovered beyond the fabric's own controllers and switches, carrying only what the discovery protocol asserts, never a fabric role.", n.Total)
 	p.blank()
 	if note := xlsxInviteNote(p, m, "neighbour list"); note != "" {
 		p.line(note)
@@ -493,16 +533,38 @@ func sectionNeighbours(p *apicMDPrinter, m ReportModel, _ time.Time) {
 	}
 }
 
-// ciscoAPICDocsURL is this producer's own OSIRIS JSON documentation
-// page.
+// sectionOtherTypes counts the resources of every type no section above
+// covers (contract policy, static paths, vPC domains, endpoints, and
+// any type a later OSIRIS JSON Producer release adds), so none goes
+// unacknowledged.
+func sectionOtherTypes(p *apicMDPrinter, m ReportModel, _ time.Time) {
+	p.line("## Other resources")
+	p.blank()
+	if len(m.OtherTypes) == 0 {
+		p.line("No other resources in this document.")
+		p.blank()
+		return
+	}
+	p.line("Counts only: resource types this document carries that no section above lists.")
+	p.blank()
+	p.line("| Type | Count |")
+	p.line("| --- | --: |")
+	for _, kv := range m.OtherTypes {
+		p.linef("| %s | %d |", markdown.TableCell(kv.Key), kv.Count)
+	}
+	p.blank()
+}
+
+// ciscoAPICDocsURL is this OSIRIS JSON Producer's own OSIRIS JSON
+// documentation page.
 const ciscoAPICDocsURL = "https://docs.osirisjson.org/osiris-producers/network/cisco/"
 
 // sectionOutOfScope explains what this curated report does not show,
-// and why: what is curated vs. only counted, where the
-// full per-item detail actually lives (the .xlsx companion when one
-// was needed, the generic inventory otherwise), that fault and uptime
-// values are a snapshot rather than a live feed, and a pointer to the
-// producer's own docs for future coverage.
+// and why: what is curated vs. only counted, where the full per-item
+// detail actually lives (the .xlsx companion when one was needed, the
+// generic inventory otherwise), that fault and uptime values are a
+// snapshot rather than a live feed, and a pointer to the OSIRIS JSON
+// Producer's own docs for future coverage.
 func sectionOutOfScope(p *apicMDPrinter, m ReportModel, _ time.Time) {
 	p.line("## Out of scope for this report")
 	p.blank()
@@ -510,8 +572,8 @@ func sectionOutOfScope(p *apicMDPrinter, m ReportModel, _ time.Time) {
 		"aggregate counts for ports, bridge domains, subnets, and externally discovered neighbours. It does not " +
 		"individually list every port, bridge domain, subnet, VRF, or EPG inline.")
 	p.blank()
-	if m.NeedsXLSXCompanion() {
-		p.line("This document's fabric is large enough that those complete per-item lists live in the " +
+	if p.hasCompanion(m) {
+		p.line("Those complete per-item lists live in the " +
 			"accompanying .xlsx spreadsheet instead (see the invite notes in the sections above), not in this " +
 			"Markdown file.")
 	} else {
@@ -520,14 +582,14 @@ func sectionOutOfScope(p *apicMDPrinter, m ReportModel, _ time.Time) {
 			"Markdown file.")
 	}
 	p.blank()
-	p.line("Either way, the generic OSIRIS JSON inventory (this consumer's format-neutral path) represents " +
+	p.line("Either way, the generic OSIRIS JSON inventory (the format-neutral path of OSIRIS JSON Consumers) represents " +
 		"every resource, connection, and group with no semantic loss, for anything neither this report nor its " +
 		"spreadsheet covers.")
 	p.blank()
 	p.line("Fault counts and uptime above are this document's own point-in-time snapshot values, not live or " +
 		"historical telemetry: OSIRIS JSON describes topology and inventory state, not a monitoring feed.")
 	p.blank()
-	p.line("Coverage may grow in a future release of the Cisco APIC producer, see " +
+	p.line("Coverage may grow in a future release of the OSIRIS JSON Producer for Cisco APIC, see " +
 		markdown.Link(ciscoAPICDocsURL, ciscoAPICDocsURL) + " for what it currently emits.")
 	p.blank()
 }
@@ -537,6 +599,13 @@ func sectionOutOfScope(p *apicMDPrinter, m ReportModel, _ time.Time) {
 type apicMDPrinter struct {
 	w            *render.CheckedWriter
 	xlsxFileName string
+	switches     []SwitchArtifact
+}
+
+// hasCompanion reports whether the report refers to a workbook: one is
+// named, or the model is too large to do without.
+func (p *apicMDPrinter) hasCompanion(m ReportModel) bool {
+	return p.xlsxFileName != "" || m.NeedsXLSXCompanion()
 }
 
 func (p *apicMDPrinter) line(s string) { _, _ = p.w.WriteString(s + "\n") }

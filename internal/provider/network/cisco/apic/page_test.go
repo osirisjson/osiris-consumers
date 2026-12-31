@@ -79,7 +79,7 @@ func TestChooseAPICPageNeverClipsAndStaysLandscape(t *testing.T) {
 			t.Errorf("chooseAPICPage(%v) chose width %d (column render width %d), a pod's spine row does not fit", pods, got.Width, colW)
 		}
 		totalW := totalCanvasWidth(len(pods), got.Width)
-		if h := stackHeight(pods, colW, 3, totalW); h > got.Height {
+		if h := pageHeightFor(stackHeight(pods, colW, 3, totalW)); h > got.Height {
 			t.Errorf("chooseAPICPage(%v) chose height %d, content needs %d", pods, got.Height, h)
 		}
 		if got.Width < got.Height {

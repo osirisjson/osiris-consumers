@@ -42,6 +42,8 @@ func TestReportRenderEmitsEveryExpectedSection(t *testing.T) {
 		"## Bridge domains and subnets",
 		"## Ports",
 		"## Externally discovered neighbours",
+		"## Switches",
+		"## Other resources",
 		"## Out of scope for this report",
 	} {
 		if !strings.Contains(out, want) {
@@ -105,16 +107,12 @@ func TestReportFaultsSectionIsImmediatelyAfterTheTableOfContents(t *testing.T) {
 		t.Fatalf("missing expected heading: toc=%d faults=%d summary=%d", tocIdx, faultsIdx, summaryIdx)
 	}
 	if !(tocIdx < faultsIdx && faultsIdx < summaryIdx) {
-		t.Errorf("expected order Table of Content < Faults < Fabric summary, got indices %d, %d, %d", tocIdx, faultsIdx, summaryIdx)
+		t.Errorf("expected order Table of contents < Faults < Fabric summary, got indices %d, %d, %d", tocIdx, faultsIdx, summaryIdx)
 	}
 }
 
 func TestReportInvitesToTheXLSXCompanionWhenNeeded(t *testing.T) {
-	doc, g := loadDoc(t, fixture)
-	big := BuildReportModel(g, doc.Metadata, doc.SHA256())
-	if !big.NeedsXLSXCompanion() {
-		t.Fatal("reference fixture does not trigger NeedsXLSXCompanion - test fixture assumption is stale")
-	}
+	big := largeModel(t)
 	out := renderReport(t, big)
 	for _, want := range []string{"fault list", "per-VRF and per-EPG detail", "bridge domain and subnet detail", "port list", "neighbour list"} {
 		if !strings.Contains(out, want) {
@@ -138,11 +136,7 @@ func TestReportInvitesToTheXLSXCompanionWhenNeeded(t *testing.T) {
 // entirely to the .xlsx companion, leaving only a severity-count
 // summary inline.
 func TestSectionFaultsCompactsAboveThreshold(t *testing.T) {
-	doc, g := loadDoc(t, fixture)
-	m := BuildReportModel(g, doc.Metadata, doc.SHA256())
-	if len(m.Faults) <= apicXLSXRowThreshold {
-		t.Fatalf("reference fixture has only %d faults, at or under the threshold - test assumption is stale", len(m.Faults))
-	}
+	m := largeModel(t)
 	out := renderReport(t, m)
 
 	if !strings.Contains(out, "| Severity | Count |") {
@@ -173,9 +167,7 @@ func TestSectionFaultsShowsFullTableUnderThreshold(t *testing.T) {
 // names the actual .xlsx file when the renderer is given one, instead
 // of the generic "(same file name, .xlsx extension)" placeholder.
 func TestReportInviteNoteUsesTheRealFileName(t *testing.T) {
-	doc, g := loadDoc(t, fixture)
-	m := BuildReportModel(g, doc.Metadata, doc.SHA256())
-	r := NewReportRenderer(m, time.Unix(0, 0), "cisco-apic-fabric-report.xlsx")
+	r := NewReportRenderer(largeModel(t), time.Unix(0, 0), "cisco-apic-fabric-report.xlsx")
 	var buf bytes.Buffer
 	if err := r.Render(context.Background(), &buf); err != nil {
 		t.Fatalf("Render: %v", err)
@@ -218,19 +210,15 @@ func TestReportTOCMatchesActualHeadings(t *testing.T) {
 }
 
 // TestSectionOutOfScopeLinksToProducerDocs confirms the scope note
-// always links to the Cisco APIC producer's own docs (hardcoded, since
-// the producer's own metadata.generator.url is absent in every fixture
-// seen so far), and mentions the xlsx companion only when one is
-// actually needed.
+// always links to the OSIRIS JSON Producer for Cisco APIC's own docs
+// (hardcoded, since the OSIRIS JSON Producer's own
+// metadata.generator.url is absent in every fixture seen so far), and
+// mentions the xlsx companion only when one is actually needed.
 func TestSectionOutOfScopeLinksToProducerDocs(t *testing.T) {
-	doc, g := loadDoc(t, fixture)
-	m := BuildReportModel(g, doc.Metadata, doc.SHA256())
-	if !m.NeedsXLSXCompanion() {
-		t.Fatal("reference fixture does not trigger NeedsXLSXCompanion - test assumption is stale")
-	}
+	m := largeModel(t)
 	out := renderReport(t, m)
 	if !strings.Contains(out, ciscoAPICDocsURL) {
-		t.Error("output does not link to the Cisco APIC producer docs")
+		t.Error("output does not link to the OSIRIS JSON Producer for Cisco APIC docs")
 	}
 	if !strings.Contains(out, "accompanying .xlsx spreadsheet instead") {
 		t.Error("output does not mention the xlsx companion when one was needed")
