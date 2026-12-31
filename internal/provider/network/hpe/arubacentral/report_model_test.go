@@ -23,22 +23,22 @@ func TestBuildReportModelSite(t *testing.T) {
 	site := buildReport(t, fixture).Site
 
 	if !site.Present {
-		t.Fatal("Present = false, want true: the fixture has an osiris.hpe.arubacentral.site resource")
+		t.Fatal("Present = false, want true: the fixture has a physical.building site resource")
 	}
-	if site.Name != "BRANCH-01" {
-		t.Errorf("Name = %q, want BRANCH-01", site.Name)
+	if site.Name != "MXP" {
+		t.Errorf("Name = %q, want MXP", site.Name)
 	}
-	if site.Address != "Street name example" {
+	if site.Address != "Example" {
 		t.Errorf("Address = %q", site.Address)
 	}
-	if site.City != "MXP" || site.Country != "Italy" {
+	if site.City != "MXP" || site.Country != "IT" {
 		t.Errorf("City/Country = %q/%q", site.City, site.Country)
 	}
 	if site.Latitude != "45.5433411" || site.Longitude != "10.2241237" {
 		t.Errorf("Latitude/Longitude = %q/%q", site.Latitude, site.Longitude)
 	}
-	if site.DeviceCount != "14" {
-		t.Errorf("DeviceCount = %q, want 14", site.DeviceCount)
+	if site.DeviceCount != "9" {
+		t.Errorf("DeviceCount = %q, want 9", site.DeviceCount)
 	}
 	// The fixture's site resource carries no "zipcode" - must disclose
 	// (absent), never fabricate one.
@@ -50,7 +50,7 @@ func TestBuildReportModelSite(t *testing.T) {
 func TestBuildReportModelSiteAbsentWhenNoSuchResource(t *testing.T) {
 	site := buildReport(t, "valid/no-provider.json").Site
 	if site.Present {
-		t.Error("Present = true for a document with no osiris.hpe.arubacentral.site resource")
+		t.Error("Present = true for a document with no physical.building site resource")
 	}
 }
 
@@ -61,30 +61,34 @@ func TestBuildReportModelFleetCoversEveryVisibleType(t *testing.T) {
 	for _, d := range fleet {
 		byName[d.Name] = d
 	}
-	if len(fleet) != 6 {
-		t.Fatalf("got %d fleet entries, want 6 (2 gateways + 2 switches + 2 APs)", len(fleet))
+	if len(fleet) != 8 {
+		t.Fatalf("got %d fleet entries, want 8 (1 gateway + 5 switches + 2 APs)", len(fleet))
 	}
 
-	gw, ok := byName["TEST-SW01"]
+	gw, ok := byName["LAB-GW21"]
 	if !ok {
-		t.Fatal("gateway TEST-SW01 missing from fleet")
+		t.Fatal("gateway LAB-GW21 missing from fleet")
 	}
 	if gw.Type != "network.gateway" {
 		t.Errorf("Type = %q, want network.gateway", gw.Type)
 	}
-	if gw.Model != "A9240" {
-		t.Errorf("Model = %q, want A9240", gw.Model)
+	// provider.model, not provider.type (which holds "GATEWAY").
+	if gw.Model != "TEST-9004" {
+		t.Errorf("Model = %q, want TEST-9004", gw.Model)
+	}
+	if gw.FirmwareVersion != "10.6.0.0" {
+		t.Errorf("FirmwareVersion = %q, want 10.6.0.0", gw.FirmwareVersion)
 	}
 	if gw.CPUPercent == "(absent)" || gw.MemPercent == "(absent)" {
 		t.Errorf("CPUPercent/MemPercent unexpectedly absent: %q/%q", gw.CPUPercent, gw.MemPercent)
 	}
 	// The rest of the resource's own "provider" block, not just the
 	// health-dashboard fields.
-	if gw.NativeID != "TST0000001" {
-		t.Errorf("NativeID = %q, want TST0000001", gw.NativeID)
+	if gw.NativeID != "TST0000021" {
+		t.Errorf("NativeID = %q, want TST0000021", gw.NativeID)
 	}
-	if gw.ProviderSite != "BRANCH-01" {
-		t.Errorf("ProviderSite = %q, want BRANCH-01", gw.ProviderSite)
+	if gw.ProviderSite != "MXP" {
+		t.Errorf("ProviderSite = %q, want MXP", gw.ProviderSite)
 	}
 	if gw.ProviderSource != "aruba-new-central-api" {
 		t.Errorf("ProviderSource = %q, want aruba-new-central-api", gw.ProviderSource)
@@ -103,6 +107,10 @@ func TestBuildReportModelFleetCoversEveryVisibleType(t *testing.T) {
 	if len(gw.ExtraKeys) != 0 {
 		t.Errorf("ExtraKeys = %v, want none", gw.ExtraKeys)
 	}
+	sw := byName["LAB-SW01"]
+	if sw.TempC != "41.5" {
+		t.Errorf("switch TempC = %q, want 41.5 (system_temperature_celsius)", sw.TempC)
+	}
 }
 
 func TestBuildReportModelClientsResolveConnectedDevice(t *testing.T) {
@@ -111,24 +119,32 @@ func TestBuildReportModelClientsResolveConnectedDevice(t *testing.T) {
 	if len(clients) == 0 {
 		t.Fatal("got 0 clients, want at least the fixture's known ones")
 	}
-	var found bool
+	byMAC := map[string]ClientInfo{}
 	for _, c := range clients {
-		if c.MAC != "00:00:5E:00:53:01" {
-			continue
-		}
-		found = true
-		if c.ConnectedToName == "" {
-			t.Error("ConnectedToName empty, want the switch this client's connection names")
-		}
-		if c.Port != "1/1/5" {
-			t.Errorf("Port = %q, want 1/1/5", c.Port)
-		}
-		if c.Manufacturer == "(absent)" {
-			t.Error("Manufacturer unexpectedly absent")
-		}
+		byMAC[c.MAC] = c
 	}
-	if !found {
-		t.Error("client 00:00:5E:00:53:01 not found")
+	// A wired client whose connection targets a switch port: the port
+	// resolves to its owning switch.
+	wired, ok := byMAC["00:00:5e:00:53:c2"]
+	if !ok {
+		t.Fatal("client 00:00:5e:00:53:c2 not found")
+	}
+	if wired.ConnectedToName != "LAB-SW01" {
+		t.Errorf("ConnectedToName = %q, want LAB-SW01 (owner of port 1/1/2)", wired.ConnectedToName)
+	}
+	if wired.Port != "1/1/2" {
+		t.Errorf("Port = %q, want 1/1/2", wired.Port)
+	}
+	// A wireless client whose connection targets the access point.
+	wireless, ok := byMAC["00:00:5e:00:53:c1"]
+	if !ok {
+		t.Fatal("client 00:00:5e:00:53:c1 not found")
+	}
+	if wireless.ConnectedToName != "LAB-AP11" {
+		t.Errorf("ConnectedToName = %q, want LAB-AP11", wireless.ConnectedToName)
+	}
+	if wireless.OS != "TestOS" {
+		t.Errorf("OS = %q, want TestOS", wireless.OS)
 	}
 }
 
@@ -143,12 +159,12 @@ func TestBuildReportModelFleetUptimeIsComputedNotRawSeconds(t *testing.T) {
 	fleet := buildReport(t, fixture).Fleet
 	var gw DeviceHealth
 	for _, d := range fleet {
-		if d.Name == "TEST-SW01" {
+		if d.Name == "LAB-SW01" {
 			gw = d
 		}
 	}
-	if gw.UptimeSeconds != "23d 11h 19m 39s" {
-		t.Errorf("UptimeSeconds = %q, want 23d 11h 19m 39s (from the raw 2027979 seconds)", gw.UptimeSeconds)
+	if gw.UptimeSeconds != "1d 0h 0m 0s" {
+		t.Errorf("UptimeSeconds = %q, want 1d 0h 0m 0s (from the raw 86400 seconds)", gw.UptimeSeconds)
 	}
 }
 
@@ -156,7 +172,7 @@ func TestBuildReportModelPropertiesUseHumanLabels(t *testing.T) {
 	fleet := buildReport(t, fixture).Fleet
 	var gw DeviceHealth
 	for _, d := range fleet {
-		if d.Name == "TEST-SW01" {
+		if d.Name == "LAB-SW01" {
 			gw = d
 		}
 	}
@@ -183,8 +199,8 @@ func TestBuildReportModelPropertiesUseHumanLabels(t *testing.T) {
 	// uptime_seconds inside the generic Properties dump must show the
 	// same computed duration as the DeviceHealth.UptimeSeconds field,
 	// not the raw seconds count, twice differently.
-	if byKey["uptime_seconds"].Value != "23d 11h 19m 39s" {
-		t.Errorf("uptime_seconds property Value = %q, want 23d 11h 19m 39s", byKey["uptime_seconds"].Value)
+	if byKey["uptime_seconds"].Value != "1d 0h 0m 0s" {
+		t.Errorf("uptime_seconds property Value = %q, want 1d 0h 0m 0s", byKey["uptime_seconds"].Value)
 	}
 	// An unrecognized key (not in the explicit dictionary) still gets
 	// a humanized label, not the raw snake_case key.
@@ -271,7 +287,7 @@ func TestPropertyRowsFlattensNestedObjects(t *testing.T) {
 }
 
 func TestNeedsXLSXCompanionFalseUnderThreshold(t *testing.T) {
-	m := buildReport(t, fixture) // 6 fleet devices, 2 clients in the reference fixture.
+	m := buildReport(t, fixture) // 8 fleet devices, 2 clients in the reference fixture.
 	if m.NeedsXLSXCompanion() {
 		t.Error("NeedsXLSXCompanion() = true, want false for the small reference fixture")
 	}
@@ -307,24 +323,53 @@ func TestNeedsXLSXCompanionTrueWhenBSSIDsExceedsThreshold(t *testing.T) {
 
 // TestBuildInterfacesResolvesDeviceNameAndFields confirms an
 // InterfaceInfo row resolves its owning device's display name via the
-// port's own provider.native_id and carries the port's own reported
-// fields verbatim.
+// device's "contains" connection and carries the port's own reported
+// fields verbatim, from either the switch or the gateway vocabulary.
 func TestBuildInterfacesResolvesDeviceNameAndFields(t *testing.T) {
 	ifaces := buildReport(t, fixture).Interfaces
-	var p0 *InterfaceInfo
-	for i := range ifaces {
-		if ifaces[i].Port == "GE 0/0/0" {
-			p0 = &ifaces[i]
+	find := func(device, port string) InterfaceInfo {
+		t.Helper()
+		for _, p := range ifaces {
+			if p.Device == device && p.Port == port {
+				return p
+			}
 		}
+		t.Fatalf("port %s on %s not found", port, device)
+		return InterfaceInfo{}
 	}
-	if p0 == nil {
-		t.Fatal("port GE 0/0/0 not found")
+	gw := find("LAB-GW21", "GE0/0/0")
+	if gw.AdminStatus != "Up" || gw.OperStatus != "Up" {
+		t.Errorf("gateway port admin/oper = %q/%q, want Up/Up (admin_state/oper_state)", gw.AdminStatus, gw.OperStatus)
 	}
-	if p0.Device != "TEST-SW01" {
-		t.Errorf("Device = %q, want TEST-SW01 (resolved via provider.native_id)", p0.Device)
+	if gw.SpeedMbps != "1 Gbps" {
+		t.Errorf("gateway port speed = %q, want 1 Gbps", gw.SpeedMbps)
 	}
-	if p0.Status != "unknown" {
-		t.Errorf("Status = %q, want unknown", p0.Status)
+	if gw.VLANs != "VLAN 10" {
+		t.Errorf("gateway port VLANs = %q, want VLAN 10 (network.vlan group member)", gw.VLANs)
+	}
+	sw := find("LAB-SW01", "1/1/1")
+	if sw.SpeedMbps != "1000" || sw.MTU != "1500" {
+		t.Errorf("switch port speed/MTU = %q/%q, want 1000/1500", sw.SpeedMbps, sw.MTU)
+	}
+	// A stack member's port in a LAG group.
+	member := find("LAB-SW01-2", "2/1/1")
+	if member.LAG != "lag1" {
+		t.Errorf("LAG = %q, want lag1 (osiris.hpe.arubacentral.lag group member)", member.LAG)
+	}
+	// The gateway's cellular uplink is owned through "contains" too.
+	find("LAB-GW21", "LAB-CELL0")
+}
+
+// TestBuildBSSIDsResolveTheirAccessPoint confirms a BSSID resolves to
+// the access point through the radio that contains it.
+func TestBuildBSSIDsResolveTheirAccessPoint(t *testing.T) {
+	bssids := buildReport(t, fixture).BSSIDs
+	if len(bssids) != 1 {
+		t.Fatalf("got %d BSSIDs, want 1", len(bssids))
+	}
+	b := bssids[0]
+	if b.Device != "LAB-AP11" || b.WLANName != "LAB-WLAN" || b.RadioNumber != "1" || b.ClientCount != "2" {
+		t.Errorf("BSSID = %+v, want LAB-AP11 / LAB-WLAN / radio 1 / 2 clients", b)
 	}
 }
 

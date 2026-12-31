@@ -45,7 +45,7 @@ func TestAppliesRejectsMixedProvider(t *testing.T) {
 }
 
 func TestAppliesRejectsUnrelatedProvider(t *testing.T) {
-	g := build(t, "producer/network/hpe/arubacentral/hpe-arubacentral-2026-08-06T16-47-25Z-BRANCH-01.json")
+	g := build(t, "osiris/network/cisco/apic/lab_fabric/purpose/golden_audit.json")
 	if Applies(g) {
 		t.Error("Applies = true, want false for a cisco.apic-only document")
 	}

@@ -23,9 +23,11 @@ import (
 // siteResourceType, clientResourceType, and clientConnectionType are
 // the OSIRIS JSON types this report reads. A document without a
 // resource of siteResourceType or clientResourceType simply has an
-// absent site or zero clients; neither is an error.
+// absent site or zero clients; neither is an error. The OSIRIS JSON
+// Producer records the site itself as a physical.building resource that
+// "contains" every device.
 const (
-	siteResourceType     = "osiris.hpe.arubacentral.site"
+	siteResourceType     = "physical.building"
 	clientResourceType   = "osiris.hpe.arubacentral.client"
 	clientConnectionType = "network"
 )
@@ -40,6 +42,13 @@ const (
 const (
 	interfaceResourceType = "network.interface"
 	bssidResourceType     = "osiris.hpe.arubacentral.bssid"
+)
+
+// vlanGroupType and lagGroupType are the group types the document
+// uses to assert a port's VLAN and link-aggregation membership.
+const (
+	vlanGroupType = "network.vlan"
+	lagGroupType  = "osiris.hpe.arubacentral.lag"
 )
 
 // ReportModel is the complete, format-neutral Aruba Central report.
@@ -87,6 +96,7 @@ type SignatureInfo struct {
 	GeneratorName, GeneratorVersion string
 	GeneratorURL                    string // empty, not "(absent)", when the render should omit the link
 	ScopePurpose                    string
+	ScopeDescription                string
 	ScopeProviders, ScopeSites      []string
 	ScopeClusters                   []string
 	ExtraMetadataKeys               []string
@@ -146,12 +156,12 @@ type ClientInfo struct {
 
 // InterfaceInfo is one network.interface resource: a physical port on
 // a gateway, switch, or access point. Device is the owning resource's
-// display name, resolved via the port's own provider.native_id against
-// deviceNameIndex, the document does not need a "contains" connection
-// for this, since a port's provider block already names its own
-// device. Every string is "(absent)" when the document didn't carry
-// that field, never fabricated; AllowedVLANs joins a reported VLAN
-// list, "(absent)" when the document carried none.
+// display name, resolved through the document's "contains" connection
+// from the device, or its "device_serial" property (see owner.go).
+// Every string is "(absent)" when the document didn't carry that
+// field, never fabricated. VLANs and LAG name the network.vlan and
+// osiris.hpe.arubacentral.lag groups listing the port as a member;
+// AllowedVLANs joins a reported "allowed_vlans" list.
 type InterfaceInfo struct {
 	Device, Port, Description string
 	Status                    string
@@ -159,13 +169,14 @@ type InterfaceInfo struct {
 	Connector, Duplex         string
 	SpeedMbps, MTU            string
 	NativeVLAN, AllowedVLANs  string
+	VLANs                     string
 	PoEStatus, LAG, Module    string
 }
 
 // BSSIDInfo is one osiris.hpe.arubacentral.bssid resource: one
 // broadcast BSSID of one radio on one access point. Device is the
 // owning access point's display name, resolved the same way as
-// InterfaceInfo.Device. RadioNumber and ClientCount are "(absent)"
+// InterfaceInfo.Device (access point -> radio -> BSSID). RadioNumber and ClientCount are "(absent)"
 // when the document didn't report them for this BSSID, not every
 // BSSID resource in a real document carries both.
 type BSSIDInfo struct {
@@ -179,81 +190,70 @@ type BSSIDInfo struct {
 // re-derived from g (the graph never keeps a copy of metadata or the
 // input hash).
 func BuildReportModel(g *graph.Graph, md document.Metadata, inputSHA string) ReportModel {
-	names := deviceNameIndex(g)
+	owners := buildOwnerIndex(g)
 	return ReportModel{
 		Signature:  buildSignature(md, inputSHA),
 		Site:       buildSiteInfo(g),
 		Fleet:      buildFleet(g),
-		Clients:    buildClients(g),
-		Interfaces: buildInterfaces(g, names),
-		BSSIDs:     buildBSSIDs(g, names),
+		Clients:    buildClients(g, owners),
+		Interfaces: buildInterfaces(g, owners),
+		BSSIDs:     buildBSSIDs(g, owners),
 	}
 }
 
-// deviceNameIndex maps every gateway, switch, and access point
-// resource's own provider.native_id to its display name, so a
-// dependent resource (a port, a BSSID) that only carries the device's
-// native_id in its own provider block can still show a human name.
-func deviceNameIndex(g *graph.Graph) map[string]string {
-	names := make(map[string]string)
-	for _, t := range acColumnOrder {
-		for _, id := range g.ByType[t] {
-			res := g.Resources[id]
-			if res.Provider.NativeID != "" {
-				names[res.Provider.NativeID] = res.Name
-			}
-		}
-	}
-	return names
-}
-
-// deviceNameFor resolves nativeID to its display name via names,
-// falling back to the raw native_id when the document carries no
-// matching device resource, and to "(absent)" when there is no
-// native_id at all.
-func deviceNameFor(names map[string]string, nativeID string) string {
-	if nativeID == "" {
-		return "(absent)"
-	}
-	if name, ok := names[nativeID]; ok && name != "" {
-		return name
-	}
-	return nativeID
-}
-
-func buildInterfaces(g *graph.Graph, names map[string]string) []InterfaceInfo {
+// buildInterfaces lists every port. A switch port reports
+// "admin_status", "oper_status", and "speed_mbps"; a gateway or access
+// point port reports "admin_state", "oper_state", and a "speed" text;
+// each column reads whichever key the port carries, verbatim.
+func buildInterfaces(g *graph.Graph, owners ownerIndex) []InterfaceInfo {
 	var out []InterfaceInfo
 	for _, id := range g.ByType[interfaceResourceType] {
 		res := g.Resources[id]
 		props := decodeProps(res.Properties)
+		lag := groupNamesOf(g, id, lagGroupType)
+		if lag == "(absent)" {
+			lag = propString(props, "lag")
+		}
 		out = append(out, InterfaceInfo{
-			Device:       deviceNameFor(names, res.Provider.NativeID),
+			Device:       owners.name(g, id),
 			Port:         res.Name,
 			Description:  stringOrAbsent(res.Description),
 			Status:       stringOrAbsent(res.Status),
-			AdminStatus:  propString(props, "admin_status"),
-			OperStatus:   propString(props, "oper_status"),
+			AdminStatus:  propFirst(props, "admin_status", "admin_state"),
+			OperStatus:   propFirst(props, "oper_status", "oper_state"),
 			Connector:    propString(props, "connector"),
 			Duplex:       propString(props, "duplex"),
-			SpeedMbps:    propString(props, "speed_mbps"),
+			SpeedMbps:    propFirst(props, "speed_mbps", "speed"),
 			MTU:          propString(props, "mtu"),
 			NativeVLAN:   propString(props, "native_vlan"),
 			AllowedVLANs: joinVLANList(props["allowed_vlans"]),
+			VLANs:        groupNamesOf(g, id, vlanGroupType),
 			PoEStatus:    propString(props, "poe_status"),
-			LAG:          propString(props, "lag"),
+			LAG:          lag,
 			Module:       propString(props, "module"),
 		})
 	}
 	return out
 }
 
-func buildBSSIDs(g *graph.Graph, names map[string]string) []BSSIDInfo {
+// propFirst returns the first of keys the document carries, as
+// propString renders it; "(absent)" when it carries none.
+func propFirst(props map[string]json.RawMessage, keys ...string) string {
+	for _, k := range keys {
+		if v := propString(props, k); v != "(absent)" {
+			return v
+		}
+	}
+	return "(absent)"
+}
+
+func buildBSSIDs(g *graph.Graph, owners ownerIndex) []BSSIDInfo {
 	var out []BSSIDInfo
 	for _, id := range g.ByType[bssidResourceType] {
 		res := g.Resources[id]
 		props := decodeProps(res.Properties)
 		out = append(out, BSSIDInfo{
-			Device:      deviceNameFor(names, res.Provider.NativeID),
+			Device:      owners.name(g, id),
 			BSSID:       res.Name,
 			MACAddress:  propString(props, "mac_address"),
 			WLANName:    propString(props, "wlan_name"),
@@ -303,6 +303,7 @@ func buildSignature(md document.Metadata, inputSHA string) SignatureInfo {
 	}
 	scope := decodeScope(md.Scope)
 	s.ScopePurpose = stringOrAbsent(scope.Purpose)
+	s.ScopeDescription = stringOrAbsent(scope.Description)
 	s.ScopeProviders = scope.Providers
 	s.ScopeSites = scope.Sites
 	s.ScopeClusters = scope.Clusters
@@ -351,9 +352,9 @@ func buildFleet(g *graph.Graph) []DeviceHealth {
 				CPUPercent:      propString(props, "cpu_utilization_pct"),
 				MemPercent:      propString(props, "memory_utilization_pct"),
 				PowerWatts:      propString(props, "power_consumption_watts"),
-				TempC:           propString(props, "system_temperature"),
+				TempC:           propFirst(props, "system_temperature_celsius", "system_temperature"),
 				UptimeSeconds:   propertyDisplayValue("uptime_seconds", props["uptime_seconds"]),
-				Model:           stringOrAbsent(res.Provider.Type),
+				Model:           providerModel(res.Provider),
 				FirmwareVersion: stringOrAbsent(res.Provider.Version),
 				NativeID:        stringOrAbsent(res.Provider.NativeID),
 				ProviderSite:    stringOrAbsent(res.Provider.Site),
@@ -369,7 +370,19 @@ func buildFleet(g *graph.Graph) []DeviceHealth {
 	return out
 }
 
-func buildClients(g *graph.Graph) []ClientInfo {
+// providerModel returns the device's hardware model from its
+// "provider.model" field, verbatim; "(absent)" when the document does
+// not carry one. provider.type holds the device class (for example
+// "SWITCH"), not a model, so it is never shown as one.
+func providerModel(p document.Provider) string {
+	raw, ok := p.Extra["model"]
+	if !ok {
+		return "(absent)"
+	}
+	return stringOrAbsent(scalarOrRaw(raw))
+}
+
+func buildClients(g *graph.Graph, owners ownerIndex) []ClientInfo {
 	var out []ClientInfo
 	for _, id := range g.ByType[clientResourceType] {
 		res := g.Resources[id]
@@ -389,17 +402,27 @@ func buildClients(g *graph.Graph) []ClientInfo {
 		}
 		// The document's own connection says what this client plugs
 		// into, when it carries one (type "network", source = this
-		// client) never inferred from the client's own fields.
+		// client) never inferred from the client's own fields. The
+		// target is a device or one of its ports; a port resolves to
+		// its owning device, and its name is the port.
+		c.Port = propString(props, "connected_port")
 		for _, idx := range g.OutEdges[id] {
 			e := g.Edges[idx]
 			if e.Type != clientConnectionType {
 				continue
 			}
-			if target, ok := g.Resources[e.Target]; ok {
-				c.ConnectedToName = target.Name
+			target, ok := g.Resources[e.Target]
+			if !ok {
+				continue
 			}
+			c.ConnectedToName = owners.name(g, e.Target)
 			if conn, ok := g.Connections[e.ConnectionID]; ok {
-				c.Port = propString(decodeProps(conn.Properties), "port")
+				if port := propString(decodeProps(conn.Properties), "port"); port != "(absent)" {
+					c.Port = port
+				}
+			}
+			if c.Port == "(absent)" && target.Type == interfaceResourceType {
+				c.Port = target.Name
 			}
 			break
 		}
@@ -410,7 +433,7 @@ func buildClients(g *graph.Graph) []ClientInfo {
 
 // decodeProps decodes a resource or connection's raw "properties"
 // object best-effort; a malformed or absent value yields nil, never an
-// error (the receipt already gates malformed input at the document
+// error (validation already gates malformed input at the document
 // level).
 func decodeProps(raw json.RawMessage) map[string]json.RawMessage {
 	if len(raw) == 0 {

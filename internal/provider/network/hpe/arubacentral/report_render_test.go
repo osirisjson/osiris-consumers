@@ -22,7 +22,7 @@ func renderReport(t *testing.T, rel string) string {
 	return buf.String()
 }
 
-func TestReportRenderStartsWithTheOSIRISHeader(t *testing.T) {
+func TestReportRenderStartsWithTheOSIRISJSONHeader(t *testing.T) {
 	out := renderReport(t, fixture)
 	if !strings.HasPrefix(out, "# OSIRIS JSON HPE Aruba Central report") {
 		t.Error("report does not start with the expected header")
@@ -31,7 +31,7 @@ func TestReportRenderStartsWithTheOSIRISHeader(t *testing.T) {
 
 func TestReportRenderTitleIncludesSiteName(t *testing.T) {
 	out := renderReport(t, fixture)
-	if !strings.HasPrefix(out, "# OSIRIS JSON HPE Aruba Central report for BRANCH\\-01\n") {
+	if !strings.HasPrefix(out, "# OSIRIS JSON HPE Aruba Central report for MXP\n") {
 		t.Errorf("title should end with the site name; got first line of:\n%s", out[:min(len(out), 80)])
 	}
 }
@@ -53,17 +53,18 @@ func TestReportRenderSignatureIsATableRightAfterTheTitleWithNoHeading(t *testing
 	if strings.Contains(out, "## Signature") {
 		t.Error(`Signature should have no "## Signature" heading, it goes straight under the title`)
 	}
-	title := "# OSIRIS JSON HPE Aruba Central report for BRANCH\\-01\n\n"
+	title := "# OSIRIS JSON HPE Aruba Central report for MXP\n\n"
 	if !strings.HasPrefix(out, title+"| Field | Value |") {
 		t.Errorf("Signature table should start immediately after the title; got:\n%s", out[:min(len(out), 200)])
 	}
 	for _, want := range []string{
 		"| Field | Value |",
 		"osirisjson\\-producer\\-hpe\\-arubacentral", // generator.name
-		"0\\.1\\.0",   // generator.version
-		"audit",       // scope.purpose
-		"BRANCH\\-01", // scope.sites
-		"eucentral3",  // scope.clusters
+		"| OSIRIS JSON Producer version | ",          // generator.version
+		"audit",                                      // scope.purpose
+		"| MXP |",                                    // scope.sites
+		"eucentral3",                                 // scope.clusters
+		"| Scope description | HPE Aruba Networking Central site", // scope.description
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("Signature table missing %q", want)
@@ -73,8 +74,8 @@ func TestReportRenderSignatureIsATableRightAfterTheTitleWithNoHeading(t *testing
 
 func TestReportRenderSignatureGeneratorURLIsALink(t *testing.T) {
 	out := renderReport(t, fixture)
-	if !strings.Contains(out, "](https://docs.osirisjson.org/osiris-producers/network/hpe-aruba-networking-central)") {
-		t.Error("generator URL should render as a Markdown link, not plain text")
+	if !strings.Contains(out, "](https://docs.osirisjson.org/osiris-producers/network/hpe)") {
+		t.Error("OSIRIS JSON Producer URL should render as a Markdown link, not plain text")
 	}
 }
 
@@ -83,7 +84,7 @@ func TestReportRenderSiteSectionIsATable(t *testing.T) {
 	if !strings.Contains(out, "## Site") {
 		t.Fatal("missing ## Site section")
 	}
-	for _, want := range []string{`HQ\-LAB`, "Street name example", "MXP", `45\.5433411`, `10\.2241237`} {
+	for _, want := range []string{"| Name | MXP |", "Via Example 1", "| Country | IT |", `45\.5433411`, `10\.2241237`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("site section missing %q", want)
 		}
@@ -138,18 +139,18 @@ func TestReportRenderFleetHealthUsesHumanSectionTitles(t *testing.T) {
 	if strings.Contains(out, "### Switchs") {
 		t.Error(`section title should be "Switches", not the misspelled "Switchs"`)
 	}
-	if !strings.Contains(out, "TEST-SW01") {
-		t.Error("gateway TEST-SW01 not found in fleet health table")
+	if !strings.Contains(out, `| LAB\-GW21 | TEST\-9004 |`) {
+		t.Error("gateway LAB-GW21 with its provider.model not found in fleet health table")
 	}
 }
 
 func TestReportRenderClientConnectivityResolvesPortAndDevice(t *testing.T) {
 	out := renderReport(t, fixture)
-	if !strings.Contains(out, `00\:00\:5E\:00\:53\:10`) {
-		t.Error("known client MAC not found")
+	if !strings.Contains(out, `| 00\:00\:5e\:00\:53\:c2 | \(absent\) | \(absent\) | LAB\-SW01 | 1\/1\/2 |`) {
+		t.Error("wired client not resolved to LAB-SW01 port 1/1/2")
 	}
-	if !strings.Contains(out, `1\/1\/5`) {
-		t.Error("resolved port not found in client table")
+	if !strings.Contains(out, `| TEST\-LAPTOP | \(absent\) | TestOS | LAB\-AP11 |`) {
+		t.Error("wireless client not resolved to LAB-AP11")
 	}
 }
 
@@ -174,7 +175,7 @@ func TestReportRenderIncludesScopeNoteWithProducerLink(t *testing.T) {
 	if !strings.Contains(out, "Coverage may grow in a future release") {
 		t.Error("missing the future-coverage pointer")
 	}
-	if !strings.Contains(out, "](https://docs.osirisjson.org/osiris-producers/network/hpe-aruba-networking-central)") {
+	if !strings.Contains(out, "](https://docs.osirisjson.org/osiris-producers/network/hpe)") {
 		t.Error("scope note should link to metadata.generator.url")
 	}
 }
@@ -187,7 +188,7 @@ func TestReportRenderScopeNoteOmitsLinkWhenGeneratorURLAbsent(t *testing.T) {
 		t.Fatalf("Render: %v", err)
 	}
 	if strings.Contains(buf.String(), "Coverage may grow") {
-		t.Error("should not claim future coverage with no generator URL to point at")
+		t.Error("should not claim future coverage with no OSIRIS JSON Producer URL to point at")
 	}
 }
 
@@ -196,16 +197,16 @@ func TestReportRenderDevicePropertiesIsATableHeadedByNameOnly(t *testing.T) {
 	if !strings.Contains(out, "## Device properties") {
 		t.Error("missing Device properties section")
 	}
-	if !strings.Contains(out, "### TEST-SW01") {
-		t.Error(`device heading should be exactly "### TEST-SW01"`)
+	if !strings.Contains(out, "### LAB\\-GW21\n") {
+		t.Error(`device heading should be exactly "### LAB\-GW21" (name escaped like every heading)`)
 	}
-	if strings.Contains(out, "### TEST-SW01 (") {
+	if strings.Contains(out, "### LAB\\-GW21 (") {
 		t.Error("device heading should not carry the resource ID in parentheses any more")
 	}
 	if strings.Contains(out, "```json") {
 		t.Error("device properties should no longer be a fenced JSON block")
 	}
-	if !strings.Contains(out, "| Resource ID | `hpe.arubacentral::TST0000001` |") {
+	if !strings.Contains(out, "| Resource ID | `hpe.arubacentral::TST0000021` |") {
 		t.Error("resource ID should appear as the first row of the properties table")
 	}
 }
@@ -213,8 +214,8 @@ func TestReportRenderDevicePropertiesIsATableHeadedByNameOnly(t *testing.T) {
 func TestReportRenderDevicePropertiesDecodesTheRestOfProvider(t *testing.T) {
 	out := renderReport(t, fixture)
 	for _, want := range []string{
-		"| Native ID | TST0000001 |",
-		"| Provider site | BRANCH\\-01 |",
+		"| Native ID | TST0000021 |",
+		"| Provider site | MXP |",
 		"| Provider source | aruba\\-new\\-central\\-api |",
 	} {
 		if !strings.Contains(out, want) {
