@@ -73,11 +73,11 @@ func TestBuildMixedProviderIsComplete(t *testing.T) {
 	if len(g.GroupChildren["grp-all"]) != 2 {
 		t.Errorf("group children not indexed")
 	}
-	if got := g.ParentOfGroups["grp-cloud"]; len(got) != 1 || got[0] != "grp-all" {
+	if got := g.ParentOfGroups["grp-hyperscaler"]; len(got) != 1 || got[0] != "grp-all" {
 		t.Errorf("reverse group parent = %v, want [grp-all]", got)
 	}
-	if got := g.MemberOfGroups["aws::vpc-1"]; len(got) != 1 || got[0] != "grp-cloud" {
-		t.Errorf("reverse membership = %v, want [grp-cloud]", got)
+	if got := g.MemberOfGroups["aws::vpc-1"]; len(got) != 1 || got[0] != "grp-hyperscaler" {
+		t.Errorf("reverse membership = %v, want [grp-hyperscaler]", got)
 	}
 }
 

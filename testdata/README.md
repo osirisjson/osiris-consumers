@@ -1,26 +1,26 @@
 # OSIRIS JSON Consumers - test fixtures
 
 Small, reviewed, synthetic OSIRIS JSON documents and the deterministic
-artifacts they are expected to produce. Every fixture is hand-authored
-with neutral placeholder data; none of them represent a capture from a
-real infrastructure environment.
+artifacts they are expected to produce. Every fixture carries neutral
+placeholder data only; none of them represent a capture from a real
+infrastructure environment.
 Data rules (documentation and reserved ranges only) are in
 `CONTRIBUTING.md`.
 
-Placing a document under `valid/`, `producer/`, or `rendering/` means
-only that the canonical validation engine accepts it with zero errors.
-It is not a statement that the string content is safe, meaningful, or
-exemplary: several fixtures deliberately carry hostile or unusual
-content that a correct consumer must still handle without failing.
+Placing a document under `valid/`, `osiris/`, or `rendering/` means only
+that the OSIRIS JSON SDK accepts it with zero errors. It is not a
+statement that the string content is safe, meaningful, or exemplary:
+several fixtures deliberately carry hostile or unusual content that a
+correct OSIRIS JSON Consumer must still handle without failing.
 
 ## Buckets
 
 | Directory | Contract |
 |---|---|
-| `valid/` | Canonically valid documents, each isolating one format feature a consumer must handle. Accepted and processed end to end. |
+| `valid/` | Conforming documents, each isolating one format feature an OSIRIS JSON Consumer must handle. Accepted and processed end to end. |
 | `adversarial/` | Documents that must be refused, or that expose a structural anomaly. Each pins one specific failure. |
-| `producer/` | Canonically valid documents shaped like real producer output. Prove the generic path handles realistic input. |
-| `rendering/` | Canonically valid documents whose string content is hostile by design. Input to renderer-escaping and golden tests. |
+| `osiris/` | The OSIRIS JSON Producer's own golden documents. The reference for what each OSIRIS JSON Producer emits: every provider enrichment is tested against its own OSIRIS JSON Producer's documents, and the generic path against all of them. |
+| `rendering/` | Conforming documents whose string content is hostile by design. Input to renderer-escaping and golden tests. |
 | `golden/` | Byte-exact expected Markdown and draw.io artifacts, keyed to the inputs above. Added with the renderers. |
 
 ## valid/
@@ -35,21 +35,36 @@ content that a correct consumer must still handle without failing.
 
 Each file is loaded by a test that asserts the exact outcome:
 
-- Malformed or trailing JSON is refused before validation runs.
-- A canonically invalid document is refused with the engine's own
-  `V-*` diagnostic code surfaced verbatim.
+- Malformed or trailing JSON is refused as unreadable input.
+- A nonconforming document is refused with the OSIRIS JSON SDK's own
+  `V-*` diagnostic code.
 - A structurally inconsistent but valid document is reported by the
   graph indexer without dropping anything.
 
-## producer/
+## osiris/
 
-Hand-authored, neutral snapshots (13 to 15 resources each) modeled
-on the shape of osiris-producer output: native identifier styles,
-vendor type namespaces, provider provenance fields, `contains` and
-`network*` connections, all three edge directions, and nested groups. 
-The set is widened to one snapshot per active producer, plus a large
-synthetic document for the scale budget, when the interoperability
-suite is built.
+A copy of the OSIRIS JSON Producer's golden documents, laid out by
+category, vendor and product, with each OSIRIS JSON Producer's own
+README. It is not committed: `scripts/fetch_fixtures.sh` fetches it at a
+pinned commit, along with the official OSIRIS JSON examples
+(`osiris-examples/`). Never edit a document here: change it in the
+OSIRIS JSON Producer, raise the pin and fetch again. A document that appears or changes shape
+must be reflected in the list `internal/graph` keeps of every one of
+them.
+
+| OSIRIS JSON Producer | OSIRIS JSON Consumers path |
+|---|---|
+| `hyperscalers/azure` | Microsoft Azure enrichment |
+| `hyperscalers/aws` | Amazon AWS enrichment |
+| `network/cisco/apic` | Cisco APIC enrichment |
+| `network/cisco/nxos` | Cisco NX-OS enrichment |
+| `network/cisco/catalyst-sd-wan-manager` | Cisco Catalyst SD-WAN Manager enrichment |
+| `network/cisco/iosxe` | Cisco IOS-XE enrichment |
+| `network/hpe/arubacentral` | HPE Aruba Central enrichment |
+
+What no golden document covers (a chassis with a confirmed illustration,
+a list above the companion threshold) is built inline by the test that
+needs it.
 
 ## rendering/
 
@@ -59,6 +74,5 @@ suite is built.
 
 ## Validation
 
-Fixtures are checked against the pinned canonical engine
-(`@osirisjson/cli`), not against a schema copy in this repository.
-Consumers vendors no schema and runs no validation of its own.
+Fixtures are checked by the OSIRIS JSON SDK version pinned in `go.mod`.
+This repository vendors no schema and implements no validation rule.

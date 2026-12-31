@@ -132,12 +132,12 @@ func TestBuildUnresolvedEndpointDisclosedNotDropped(t *testing.T) {
 }
 
 func TestBuildPrimaryGroupIsDeepestClaimingGroup(t *testing.T) {
-	// mixed-provider: aws::vpc-1 is a member of grp-cloud only.
+	// mixed-provider: aws::vpc-1 is a member of grp-hyperscaler only.
 	doc, g := load(t, "valid/mixed-provider.json")
 	top, _ := Build(context.Background(), doc, g)
 	for _, n := range top.Nodes {
-		if n.ID == "aws::vpc-1" && n.PrimaryGroup != "grp-cloud" {
-			t.Errorf("aws::vpc-1 PrimaryGroup = %q, want grp-cloud", n.PrimaryGroup)
+		if n.ID == "aws::vpc-1" && n.PrimaryGroup != "grp-hyperscaler" {
+			t.Errorf("aws::vpc-1 PrimaryGroup = %q, want grp-hyperscaler", n.PrimaryGroup)
 		}
 	}
 }
