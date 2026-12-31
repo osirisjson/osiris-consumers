@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime/debug"
 
 	"go.osirisjson.org/consumers/consumer"
 	"go.osirisjson.org/sdk/validation"
@@ -91,8 +90,6 @@ malformed input, output conflict, I/O failure.
 `
 
 func main() {
-	info, _ := debug.ReadBuildInfo()
-	version = moduleVersion(version, info)
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 

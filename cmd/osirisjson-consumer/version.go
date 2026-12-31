@@ -8,6 +8,11 @@ import (
 	"strings"
 )
 
+func init() {
+	info, _ := debug.ReadBuildInfo()
+	version = moduleVersion(version, info)
+}
+
 // moduleVersion returns the version to report. A stamped version wins.
 // Otherwise it is the module version Go recorded in the binary, without
 // its leading "v". Only a module downloaded by version has a checksum,
