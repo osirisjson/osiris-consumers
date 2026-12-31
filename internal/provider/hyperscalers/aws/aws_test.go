@@ -500,7 +500,9 @@ func (failWriter) Write([]byte) (int, error) { return 0, errWrite }
 
 func TestRenderersAreDeterministicCancellableAndReportWriteErrors(t *testing.T) {
 	l := load(t, coreAudit)
-	if l.drawio(t) != l.drawio(t) || l.markdown(t, fixedTime, "") != l.markdown(t, fixedTime, "") {
+	drawio1, drawio2 := l.drawio(t), l.drawio(t)
+	md1, md2 := l.markdown(t, fixedTime, ""), l.markdown(t, fixedTime, "")
+	if drawio1 != drawio2 || md1 != md2 {
 		t.Error("two renders differ")
 	}
 	if strings.Contains(l.markdown(t, time.Time{}, ""), "Report generated") {

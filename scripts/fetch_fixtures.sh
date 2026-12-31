@@ -29,14 +29,14 @@ trap 'rm -rf "$work"' EXIT
 fetch() {
   local repo=$1 commit=$2 path=$3 dest=$4 expected=$5 found
   mkdir "$work/$repo"
-  curl -fsSL --retry 3 -o "$work/$repo.tar.gz" \
+  curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o "$work/$repo.tar.gz" \
     "https://github.com/osirisjson/$repo/archive/$commit.tar.gz"
   # Raw API captures can be named after a MAC address. Windows cannot
   # store a name with a colon, and no test here reads a capture.
   tar -xzf "$work/$repo.tar.gz" -C "$work/$repo" --strip-components=1 \
     --exclude='*:*' "$repo-$commit/$path"
   found=$(find "$work/$repo/$path" -name '*.json' | grep -c "$6" || true)
-  if [ "$found" -ne "$expected" ]; then
+  if [[ "$found" -ne "$expected" ]]; then
     echo "$repo@$commit: found $found documents, want $expected" >&2
     exit 1
   fi

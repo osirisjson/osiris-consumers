@@ -241,7 +241,7 @@ func TestSelectedTopologyBannerAndCounts(t *testing.T) {
 	if rc.Drawn+rc.Represented+rc.NotDrawn != sel.Connections.Selected {
 		t.Fatalf("drawn %d + represented %d + not drawn %d != selected %d", rc.Drawn, rc.Represented, rc.NotDrawn, sel.Connections.Selected)
 	}
-	if r.Page() != r.Page() || r.Page().Format == "" {
+	if first, second := r.Page(), r.Page(); first != second || first.Format == "" {
 		t.Fatal("Page must be stable")
 	}
 
