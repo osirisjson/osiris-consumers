@@ -1,11 +1,12 @@
 // Package consumer is the experimental in-process facade for the OSIRIS
-// JSON consumer capabilities.
+// JSON Consumers capabilities.
 //
 // Stability: every exported symbol in this package is unstable until
 // v1. Names and shapes may change between 0.x releases:
 //
-//   - content and a validation receipt cross the boundary, never a file
-//     path;
+//   - content crosses the boundary, never a file path;
+//   - every document is validated in process by the OSIRIS JSON SDK,
+//     no capability runs without its complete, conforming verdict;
 //   - a structured Result is produced before any rendering;
 //   - filesystem policy (paths, overwrite, permissions, staging) lives
 //     in the CLI and future Desktop adapters, not here;
@@ -28,28 +29,36 @@ import (
 	"time"
 
 	"go.osirisjson.org/consumers/internal/document"
-	"go.osirisjson.org/consumers/internal/validation"
+	"go.osirisjson.org/consumers/internal/report"
+	"go.osirisjson.org/consumers/internal/scope"
+	"go.osirisjson.org/sdk/validation"
 )
 
-// Re-exported validation types, so a caller can name a receipt without
-// importing an internal package.
+// EngineName names the validation engine every run uses. Its version is
+// ValidationReport.EngineVersion.
+const EngineName = report.EngineName
+
+// Types a caller needs to name without importing another package.
 type (
-	// ValidationReceipt records one canonical validation result. See
-	// the OSIRIS JSON toolbox repository for how a receipt is produced;
-	// Consumers only consumes it.
-	ValidationReceipt = validation.Receipt
-	// Diagnostic is one canonical engine finding, carried verbatim.
+	// ValidationReport is the OSIRIS JSON SDK's report on the exact
+	// input bytes: the verdict, the profile, the counts, the
+	// diagnostics, and the engine and schema identities.
+	ValidationReport = validation.Report
+	// ValidationProfile selects the validation levels a document must
+	// pass: "basic", "default", or "strict".
+	ValidationProfile = validation.Profile
+	// Diagnostic is one OSIRIS JSON SDK finding, carried unchanged.
 	Diagnostic = validation.Diagnostic
-	// Validator obtains a ValidationReceipt for exact input bytes. The
-	// facade never constructs one; an adapter injects it.
-	Validator = validation.Validator
+	// SelectionSummary describes a scoped run: the selectors, the
+	// matched groups, what was kept and why, what was excluded, and the
+	// deterministic file tag. See Options.Scope.
+	SelectionSummary = scope.Selection
 )
 
 // A Request is one capability invocation.
 type Request struct {
-	// Input is the exact document bytes. The facade re-checks that
-	// this is a single complete JSON value followed by end of input,
-	// within the size bound, before anything else happens.
+	// Input is the exact document bytes. They are validated by the
+	// OSIRIS JSON SDK before anything else happens.
 	Input []byte
 	// Output is the caller-supplied artifact sink. GenerateReport and
 	// GenerateTopology write the rendered artifact here; it must be
@@ -75,24 +84,14 @@ type Request struct {
 }
 
 // Options configure a Request. The zero Options are valid: the default
-// profile, the default size bound, and no injected validator (a
-// pre-obtained receipt must then be supplied).
+// profile and the default size bound.
 type Options struct {
-	// ValidationProfile is the canonical profile to request. Empty
-	// selects "default".
-	ValidationProfile string
+	// ValidationProfile is the OSIRIS JSON SDK profile to validate
+	// with. Empty selects "default".
+	ValidationProfile ValidationProfile
 	// MaxInputBytes bounds the accepted input. Zero or less selects
 	// document.DefaultMaxInputBytes.
 	MaxInputBytes int64
-	// Validator produces the receipt when Receipt is nil. When both are
-	// nil the call fails with ErrNoReceipt: the reusable library never
-	// runs a validator it was not given.
-	Validator Validator
-	// Receipt is a pre-obtained canonical validation receipt (the
-	// Desktop path). When set, Input must be byte-identical to what the
-	// receipt was produced for. Receipt takes precedence over
-	// Validator.
-	Receipt *ValidationReceipt
 
 	// ArtifactTime is the timestamp a renderer stamps into the
 	// artifact. The zero value means "no timestamp": renderers omit the
@@ -132,6 +131,27 @@ type Options struct {
 	// division of responsibility OutputFormat's extension inference
 	// already established.
 	XLSXCompanionName string
+
+	// Scope, when non-nil, narrows every artifact of the run to the
+	// selected Microsoft Azure resource groups plus every resource one
+	// connection away from them (policy azure-rg, version 2). nil, the
+	// default, renders the whole document exactly as before this field
+	// existed. A document the Azure enrichment does not handle, or one
+	// with no resource group, fails with ErrScopeUnsupported; a
+	// selector that matches nothing or is ambiguous fails with
+	// ErrScope. The original document is never modified: every model
+	// and renderer reads an in-memory subset of it.
+	Scope *ScopeOptions
+}
+
+// ScopeOptions select part of a document.
+type ScopeOptions struct {
+	// ResourceGroups are resource-group selectors, each a group
+	// identifier, SUBSCRIPTION/NAME (SUBSCRIPTION being the
+	// subscription's name or identifier) or NAME, matched exactly and
+	// case-sensitively. A NAME present in more than one subscription is
+	// ambiguous.
+	ResourceGroups []string
 }
 
 // Progress is one bounded progress event. It carries no percentage and
@@ -173,17 +193,16 @@ func (s Stage) String() string {
 }
 
 // A Result is the structured outcome of a capability run. It is
-// populated as far as the run got: on ErrNotImplemented it carries the
-// hash, receipt, warnings, and graph anomalies; on ErrValidationFailed
-// or ErrUnsupportedOSIRISJSON it still carries the hash and the receipt
-// so an adapter can surface the verbatim canonical diagnostics. On a
-// malformed-input or no-receipt failure it is the zero value.
+// populated as far as the run got: on ErrValidationFailed or
+// ErrUnsupportedOSIRISJSON it still carries the hash and the validation
+// report, so an adapter can show the diagnostics. When the input is not
+// well-formed JSON, or is too large, it is the zero value.
 type Result struct {
 	// InputSHA256 is the lower-case hex SHA-256 of the exact document
 	// bytes.
 	InputSHA256 string
-	// Validation is the canonical validation receipt the run used.
-	Validation ValidationReceipt
+	// Validation is the OSIRIS JSON SDK report on those bytes.
+	Validation ValidationReport
 	// Artifact summarises the finalized artifact. It is the zero value
 	// in this build.
 	Artifact ArtifactSummary
@@ -195,12 +214,24 @@ type Result struct {
 	// companion-workbook concept is vendor enrichment only, never a
 	// generic capability. Always the zero value for GenerateTopology.
 	XLSXArtifact ArtifactSummary
-	// Warnings are canonical engine warnings, verbatim.
+	// Warnings are the OSIRIS JSON SDK's warnings, unchanged.
 	Warnings []Diagnostic
 	// GraphAnomalies are structural inconsistencies found while
 	// indexing, after validation. They are defensive notes, not
-	// canonical diagnostics, and carry no severity grade.
+	// OSIRIS JSON SDK diagnostics, and carry no severity grade.
 	GraphAnomalies []GraphAnomaly
+	// Selection summarizes the scope applied, nil when Options.Scope
+	// was nil.
+	Selection *SelectionSummary
+}
+
+// RelationshipCounts accounts for every selected connection on one
+// drawn page: as a line, represented visually without a line (nesting
+// or a badge), or not drawn because the page does not show one of its
+// endpoint's types. The three always add up to the selected
+// connections.
+type RelationshipCounts struct {
+	Drawn, Represented, NotDrawn int
 }
 
 // ArtifactSummary describes a finalized artifact.
@@ -218,6 +249,13 @@ type ArtifactSummary struct {
 	// or dropped to fit the page.
 	PageWidth  int
 	PageHeight int
+	// Notices lists what a converter could not represent natively,
+	// each kept verbatim in the artifact rather than dropped: for a
+	// PDF, every unsupported Markdown construct. Empty when there is
+	// nothing to report.
+	Notices []string
+	// Relationships is set for a scoped Microsoft Azure topology only.
+	Relationships *RelationshipCounts
 }
 
 // An AllRequest is one GenerateAll invocation: one input, one shared
@@ -231,7 +269,8 @@ type AllRequest struct {
 	// Markdown receives the report as Markdown, vendor-enriched when a
 	// vendor is recognized.
 	Markdown io.Writer
-	// PDF receives the report as the vendor-neutral PDF baseline.
+	// PDF receives the report as PDF, converted from the same Markdown
+	// the Markdown sink receives (see GenerateAll).
 	PDF io.Writer
 	// Topology receives the draw.io topology, vendor-enriched when a
 	// vendor is recognized.
@@ -239,11 +278,48 @@ type AllRequest struct {
 	// XLSX is the optional .xlsx companion sink, with the same rule as
 	// Request.XLSXOutput. It is used only when Markdown is non-nil.
 	XLSX io.Writer
+	// Parts, when non-nil, asks for the artifacts of each part of the
+	// document that has its own: today each leaf and spine switch of a
+	// Cisco APIC fabric. It is called once per part, in order, after
+	// validation and before anything is rendered, and returns that
+	// part's sinks; a nil sink skips that artifact. A document without
+	// parts never calls it.
+	Parts func(Part) PartSinks
+	// XLSXNameForScope, when non-nil and Options.Scope is set, is called
+	// once after selection and before anything is rendered with the
+	// selection's file tag, and returns the .xlsx companion's display
+	// name, which replaces Options.XLSXCompanionName. It lets an adapter
+	// name scoped artifacts after the tag, which is only known once the
+	// selectors are matched.
+	XLSXNameForScope func(fileTag string) string
 	// Options tune validation and rendering. OutputFormat is ignored.
 	Options Options
 	// Progress receives bounded, structured progress events. It may be
 	// nil. It must not block.
 	Progress func(Progress)
+}
+
+// A Part is one element of a document that has artifacts of its own.
+// Name and ID come from the document and are untrusted text.
+type Part struct {
+	Kind string // "switch"
+	Name string // display name, not necessarily unique
+	ID   string // resource identifier
+}
+
+// PartSinks receives one part's artifacts. FileName is the base file
+// name the adapter gives them, which the main report shows; it is never
+// opened.
+type PartSinks struct {
+	Markdown, PDF, Topology, XLSX io.Writer
+	FileName                      string
+}
+
+// A PartResult summarizes one part's rendered artifacts; a summary is
+// zero when its sink was nil.
+type PartResult struct {
+	Part                          Part
+	Markdown, PDF, Topology, XLSX ArtifactSummary
 }
 
 // An AllResult is the structured outcome of a GenerateAll run. Its
@@ -252,13 +328,15 @@ type AllRequest struct {
 // XLSX, when no companion was written.
 type AllResult struct {
 	InputSHA256    string
-	Validation     ValidationReceipt
+	Validation     ValidationReport
 	Markdown       ArtifactSummary
 	PDF            ArtifactSummary
 	Topology       ArtifactSummary
 	XLSX           ArtifactSummary
+	Parts          []PartResult // in the order AllRequest.Parts was called.
 	Warnings       []Diagnostic
 	GraphAnomalies []GraphAnomaly
+	Selection      *SelectionSummary // nil when Options.Scope was nil.
 }
 
 // A GraphAnomaly is a structural inconsistency in a document's own
@@ -273,21 +351,20 @@ type GraphAnomaly struct {
 // Error categories. Callers branch on these with errors.Is; ExitCode
 // maps them to CLI exit codes.
 var (
-	// ErrNoReceipt means neither a receipt nor a validator was supplied.
-	ErrNoReceipt = errors.New("No validation receipt and no validator supplied")
-	// ErrInvalidInput means the input is not a single well-formed
-	// OSIRIS JSON document within the size bound, or the injected
-	// validator could not run. Maps to exit code 2.
+	// ErrInvalidInput means the input is not one well-formed JSON value
+	// or exceeds the size bound. Maps to exit code 2.
 	ErrInvalidInput = errors.New("Invalid input")
-	// ErrValidationFailed means the receipt reports canonical
-	// validation errors. Maps to exit code 1.
-	ErrValidationFailed = errors.New("Document failed canonical validation")
-	// ErrUnsupportedOSIRISJSON means the document declares an OSIRIS JSON
-	// major version this build does not consume. Maps to exit code 1.
+	// ErrValidationFailed means the document does not conform to OSIRIS
+	// JSON. Maps to exit code 1.
+	ErrValidationFailed = errors.New("Document failed OSIRIS JSON validation")
+	// ErrNoVerdict means the OSIRIS JSON SDK reached no verdict on the
+	// document, for example because it exceeded its budget or the
+	// requested profile does not exist. Maps to exit code 2.
+	ErrNoVerdict = errors.New("OSIRIS JSON validation reached no verdict")
+	// ErrUnsupportedOSIRISJSON means the document conforms but declares
+	// an OSIRIS JSON major version this build does not read. Maps to
+	// exit code 1.
 	ErrUnsupportedOSIRISJSON = errors.New("Unsupported OSIRIS JSON major version")
-	// ErrReceiptMismatch means the receipt does not describe these
-	// bytes, or is incomplete. Maps to exit code 2.
-	ErrReceiptMismatch = errors.New("Validation receipt does not match the input")
 	// ErrNotImplemented means the requested capability is not part of
 	// this build. Both MVP capabilities are implemented; this sentinel
 	// is reserved for a capability added to the facade before its
@@ -296,11 +373,18 @@ var (
 	// ErrNoOutput means a rendering capability was called with a nil
 	// Request.Output. Maps to exit code 2.
 	ErrNoOutput = errors.New("No artifact output writer supplied")
+	// ErrScope means a scope selector matched nothing, was ambiguous,
+	// or the selection failed its integrity check. Maps to exit code 2.
+	ErrScope = errors.New("Scope selection failed")
+	// ErrScopeUnsupported means Options.Scope was set for a document
+	// the Microsoft Azure enrichment does not handle, or one with no
+	// resource group. Maps to exit code 2.
+	ErrScopeUnsupported = errors.New("Resource-group selection applies to Microsoft Azure documents only")
 )
 
 // ExitCode maps err to the CLI exit-code contract: 0 for nil, 1 for a
-// canonical validation fault in an otherwise well-formed document, and
-// 2 for malformed input, a receipt fault, an unimplemented capability,
+// well-formed document that fails OSIRIS JSON validation, and 2 for
+// malformed input, a missing verdict, an unimplemented capability,
 // cancellation, or any other operational failure.
 func ExitCode(err error) int {
 	switch {
@@ -308,7 +392,6 @@ func ExitCode(err error) int {
 		return 0
 	case errors.Is(err, ErrValidationFailed),
 		errors.Is(err, ErrUnsupportedOSIRISJSON),
-		errors.Is(err, validation.ErrReceiptHasErrors),
 		errors.Is(err, document.ErrUnsupportedMajor):
 		return 1
 	default:
@@ -331,10 +414,11 @@ func emitRendering(sink func(Progress), artifact, msg string) {
 	}
 }
 
-// readBytes enforces the bounded exact-byte input contract on the
-// request payload.
-func readBytes(req Request) ([]byte, error) {
-	b, err := document.Read(bytes.NewReader(req.Input), req.Options.MaxInputBytes)
+// readBytes applies the size bound and returns a private copy of input,
+// so validation and parsing see the same bytes whatever the caller does
+// with its slice.
+func readBytes(input []byte, limit int64) ([]byte, error) {
+	b, err := document.Read(bytes.NewReader(input), limit)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}

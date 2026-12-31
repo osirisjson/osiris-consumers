@@ -9,19 +9,11 @@ import (
 	"encoding/json"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
-
-func requireEngine(t *testing.T) {
-	t.Helper()
-	if _, err := exec.LookPath("osirisjson"); err != nil {
-		t.Skipf("osirisjson not on PATH: %v", err)
-	}
-}
 
 // repoFixture returns the absolute path to an in-repo testdata file.
 func repoFixture(t *testing.T, rel string) string {
@@ -37,9 +29,8 @@ func repoFixture(t *testing.T, rel string) string {
 }
 
 func TestReportToStdout(t *testing.T) {
-	requireEngine(t)
 	var out, errb bytes.Buffer
-	code := run([]string{"report", repoFixture(t, "valid/mixed-provider.json")}, &out, &errb)
+	code := run([]string{repoFixture(t, "valid/mixed-provider.json"), "-o", "-"}, &out, &errb)
 	if code != 0 {
 		t.Fatalf("exit = %d, stderr = %s", code, errb.String())
 	}
@@ -49,11 +40,10 @@ func TestReportToStdout(t *testing.T) {
 }
 
 func TestTopologyToFileIsPrivateAndAtomic(t *testing.T) {
-	requireEngine(t)
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "topology.drawio")
 	var out, errb bytes.Buffer
-	code := run([]string{"topology", repoFixture(t, "valid/mixed-provider.json"), "-o", dest}, &out, &errb)
+	code := run([]string{repoFixture(t, "valid/mixed-provider.json"), "-o", dest}, &out, &errb)
 	if code != 0 {
 		t.Fatalf("exit = %d, stderr = %s", code, errb.String())
 	}
@@ -77,7 +67,6 @@ func TestTopologyToFileIsPrivateAndAtomic(t *testing.T) {
 }
 
 func TestReportForceRequiredToOverwrite(t *testing.T) {
-	requireEngine(t)
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "report.md")
 	if err := os.WriteFile(dest, []byte("existing\n"), 0o600); err != nil {
@@ -86,7 +75,7 @@ func TestReportForceRequiredToOverwrite(t *testing.T) {
 	in := repoFixture(t, "valid/no-provider.json")
 
 	var o1, e1 bytes.Buffer
-	if code := run([]string{"report", in, "-o", dest}, &o1, &e1); code != 2 {
+	if code := run([]string{in, "-o", dest}, &o1, &e1); code != 2 {
 		t.Fatalf("overwrite without --force: exit = %d, want 2", code)
 	}
 	if got, _ := os.ReadFile(dest); string(got) != "existing\n" {
@@ -94,7 +83,7 @@ func TestReportForceRequiredToOverwrite(t *testing.T) {
 	}
 
 	var o2, e2 bytes.Buffer
-	if code := run([]string{"report", in, "-o", dest, "--force"}, &o2, &e2); code != 0 {
+	if code := run([]string{in, "-o", dest, "--force"}, &o2, &e2); code != 0 {
 		t.Fatalf("overwrite with --force: exit = %d, stderr = %s", code, e2.String())
 	}
 	if got, _ := os.ReadFile(dest); !strings.HasPrefix(string(got), "# OSIRIS JSON inventory brief") {
@@ -103,11 +92,10 @@ func TestReportForceRequiredToOverwrite(t *testing.T) {
 }
 
 func TestJSONEnvelope(t *testing.T) {
-	requireEngine(t)
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "report.md")
 	var out, errb bytes.Buffer
-	code := run([]string{"report", repoFixture(t, "valid/mixed-provider.json"), "-o", dest, "--format", "json"}, &out, &errb)
+	code := run([]string{repoFixture(t, "valid/mixed-provider.json"), "-o", dest, "--format", "json"}, &out, &errb)
 	if code != 0 {
 		t.Fatalf("exit = %d, stderr = %s", code, errb.String())
 	}
@@ -145,7 +133,7 @@ func TestJSONEnvelope(t *testing.T) {
 
 func TestJSONEnvelopeRefusedToStdout(t *testing.T) {
 	var out, errb bytes.Buffer
-	code := run([]string{"report", repoFixture(t, "valid/no-provider.json"), "--format", "json"}, &out, &errb)
+	code := run([]string{repoFixture(t, "valid/no-provider.json"), "-o", "-", "--format", "json"}, &out, &errb)
 	if code != 2 {
 		t.Fatalf("exit = %d, want 2 (json envelope may not mix with the artifact stream)", code)
 	}
@@ -155,13 +143,12 @@ func TestJSONEnvelopeRefusedToStdout(t *testing.T) {
 }
 
 func TestValidationErrorExitsOneWithVerbatimCode(t *testing.T) {
-	requireEngine(t)
 	var out, errb bytes.Buffer
-	code := run([]string{"topology", repoFixture(t, "adversarial/dangling-connection.json")}, &out, &errb)
+	code := run([]string{repoFixture(t, "adversarial/dangling-connection.json"), "--output-format", "drawio"}, &out, &errb)
 	if code != 1 {
 		t.Fatalf("exit = %d, want 1", code)
 	}
-	if !strings.Contains(errb.String(), "failed canonical validation") {
+	if !strings.Contains(errb.String(), "failed OSIRIS JSON validation") {
 		t.Errorf("stderr = %q", errb.String())
 	}
 	if out.Len() != 0 {
@@ -170,9 +157,8 @@ func TestValidationErrorExitsOneWithVerbatimCode(t *testing.T) {
 }
 
 func TestMalformedInputExitsTwo(t *testing.T) {
-	requireEngine(t)
 	var out, errb bytes.Buffer
-	code := run([]string{"report", repoFixture(t, "adversarial/malformed-json.json")}, &out, &errb)
+	code := run([]string{repoFixture(t, "adversarial/malformed-json.json"), "-o", "-"}, &out, &errb)
 	if code != 2 {
 		t.Fatalf("exit = %d, want 2", code)
 	}
@@ -180,7 +166,7 @@ func TestMalformedInputExitsTwo(t *testing.T) {
 
 func TestMissingInputFileExitsTwo(t *testing.T) {
 	var out, errb bytes.Buffer
-	code := run([]string{"report", filepath.Join(t.TempDir(), "nope.json")}, &out, &errb)
+	code := run([]string{filepath.Join(t.TempDir(), "nope.json"), "-o", "-"}, &out, &errb)
 	if code != 2 {
 		t.Fatalf("exit = %d, want 2", code)
 	}
@@ -191,16 +177,15 @@ func TestMissingInputFileExitsTwo(t *testing.T) {
 
 func TestUnknownFlagExitsTwo(t *testing.T) {
 	var out, errb bytes.Buffer
-	code := run([]string{"report", "--bogus", repoFixture(t, "valid/no-provider.json")}, &out, &errb)
+	code := run([]string{"--bogus", repoFixture(t, "valid/no-provider.json")}, &out, &errb)
 	if code != 2 {
 		t.Fatalf("exit = %d, want 2", code)
 	}
 }
 
 func TestReportOutputFormatPDFToStdout(t *testing.T) {
-	requireEngine(t)
 	var out, errb bytes.Buffer
-	code := run([]string{"report", repoFixture(t, "valid/mixed-provider.json"), "--output-format", "pdf"}, &out, &errb)
+	code := run([]string{repoFixture(t, "valid/mixed-provider.json"), "--output-format", "pdf"}, &out, &errb)
 	if code != 0 {
 		t.Fatalf("exit = %d, stderr = %s", code, errb.String())
 	}
@@ -215,17 +200,16 @@ func TestReportOutputFormatPDFToStdout(t *testing.T) {
 // bytes: each run stamps its own real ArtifactTime, so the two files
 // legitimately differ byte-for-byte).
 func TestReportOutputFormatInferredFromPDFExtension(t *testing.T) {
-	requireEngine(t)
 	dir := t.TempDir()
 	inferred := filepath.Join(dir, "report.pdf")
 	explicit := filepath.Join(dir, "report-explicit.pdf")
 
 	var out1, errb1 bytes.Buffer
-	if code := run([]string{"report", repoFixture(t, "valid/mixed-provider.json"), "-o", inferred}, &out1, &errb1); code != 0 {
+	if code := run([]string{repoFixture(t, "valid/mixed-provider.json"), "-o", inferred}, &out1, &errb1); code != 0 {
 		t.Fatalf("exit = %d, stderr = %s", code, errb1.String())
 	}
 	var out2, errb2 bytes.Buffer
-	if code := run([]string{"report", repoFixture(t, "valid/mixed-provider.json"), "-o", explicit, "--output-format", "pdf"}, &out2, &errb2); code != 0 {
+	if code := run([]string{repoFixture(t, "valid/mixed-provider.json"), "-o", explicit, "--output-format", "pdf"}, &out2, &errb2); code != 0 {
 		t.Fatalf("exit = %d, stderr = %s", code, errb2.String())
 	}
 
@@ -242,7 +226,7 @@ func TestReportOutputFormatInferredFromPDFExtension(t *testing.T) {
 
 func TestReportOutputFormatRejectsUnknownValue(t *testing.T) {
 	var out, errb bytes.Buffer
-	code := run([]string{"report", repoFixture(t, "valid/mixed-provider.json"), "--output-format", "xml"}, &out, &errb)
+	code := run([]string{repoFixture(t, "valid/mixed-provider.json"), "--output-format", "xml"}, &out, &errb)
 	if code != 2 {
 		t.Fatalf("exit = %d, want 2", code)
 	}
@@ -251,14 +235,22 @@ func TestReportOutputFormatRejectsUnknownValue(t *testing.T) {
 	}
 }
 
-// TestTopologyHasNoOutputFormatFlag confirms --output-format stays
-// report-only: topology rejects the flag as unknown rather than
-// silently accepting it.
-func TestTopologyHasNoOutputFormatFlag(t *testing.T) {
+// TestExplicitOutputFormatWinsOverTheExtension, and a drawio artifact
+// can go to standard output.
+func TestExplicitOutputFormatWinsOverTheExtension(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "x.pdf")
 	var out, errb bytes.Buffer
-	code := run([]string{"topology", repoFixture(t, "valid/mixed-provider.json"), "--output-format", "pdf"}, &out, &errb)
-	if code != 2 {
-		t.Fatalf("exit = %d, want 2", code)
+	if code := run([]string{repoFixture(t, "valid/mixed-provider.json"), "-o", dest, "--output-format", "drawio"}, &out, &errb); code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, errb.String())
+	}
+	if b, _ := os.ReadFile(dest); !bytes.HasPrefix(b, []byte("<mxfile ")) {
+		t.Error("the explicit format did not win")
+	}
+	if code := run([]string{"--output-format", "drawio", repoFixture(t, "valid/mixed-provider.json")}, &out, &errb); code != 0 {
+		t.Fatalf("flags before INPUT: exit = %d, stderr = %s", code, errb.String())
+	}
+	if !strings.HasPrefix(out.String(), "<mxfile ") {
+		t.Error("stdout is not the topology")
 	}
 }
 
@@ -271,12 +263,11 @@ func TestTopologyHasNoOutputFormatFlag(t *testing.T) {
 // memory first, rather than staging it eagerly through
 // internal/artifact, is to avoid exactly that).
 func TestReportXLSXCompanionNeverWrittenWithoutARecognizedVendor(t *testing.T) {
-	requireEngine(t)
 	dir := t.TempDir()
 	mdDest := filepath.Join(dir, "report.md")
 	xlsxDest := filepath.Join(dir, "report.xlsx")
 	var out, errb bytes.Buffer
-	code := run([]string{"report", repoFixture(t, "valid/mixed-provider.json"), "-o", mdDest, "--xlsx-companion", xlsxDest}, &out, &errb)
+	code := run([]string{repoFixture(t, "valid/mixed-provider.json"), "-o", mdDest, "--xlsx-companion", xlsxDest}, &out, &errb)
 	if code != 0 {
 		t.Fatalf("exit = %d, stderr = %s", code, errb.String())
 	}
@@ -292,7 +283,7 @@ func TestReportXLSXCompanionRejectsSamePathAsPrimary(t *testing.T) {
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "report.md")
 	var out, errb bytes.Buffer
-	code := run([]string{"report", repoFixture(t, "valid/mixed-provider.json"), "-o", dest, "--xlsx-companion", dest}, &out, &errb)
+	code := run([]string{repoFixture(t, "valid/mixed-provider.json"), "-o", dest, "--xlsx-companion", dest}, &out, &errb)
 	if code != 2 {
 		t.Fatalf("exit = %d, want 2", code)
 	}
@@ -303,17 +294,19 @@ func TestReportXLSXCompanionRejectsSamePathAsPrimary(t *testing.T) {
 
 func TestReportXLSXCompanionRejectsStdinSentinel(t *testing.T) {
 	var out, errb bytes.Buffer
-	code := run([]string{"report", repoFixture(t, "valid/mixed-provider.json"), "--xlsx-companion", "-"}, &out, &errb)
+	code := run([]string{repoFixture(t, "valid/mixed-provider.json"), "--xlsx-companion", "-"}, &out, &errb)
 	if code != 2 {
 		t.Fatalf("exit = %d, want 2", code)
 	}
 }
 
-func TestTopologyHasNoXLSXCompanionFlag(t *testing.T) {
-	var out, errb bytes.Buffer
-	code := run([]string{"topology", repoFixture(t, "valid/mixed-provider.json"), "--xlsx-companion", "whatever.xlsx"}, &out, &errb)
-	if code != 2 {
-		t.Fatalf("exit = %d, want 2", code)
+func TestDrawioRejectsReportOnlyFlags(t *testing.T) {
+	for _, args := range [][]string{{"--xlsx-companion", "whatever.xlsx"}, {"--max-rows", "5"}} {
+		var out, errb bytes.Buffer
+		code := run(append([]string{repoFixture(t, "valid/mixed-provider.json"), "-o", "x.drawio"}, args...), &out, &errb)
+		if code != 2 || !strings.Contains(errb.String(), args[0]+" does not apply to a drawio artifact") {
+			t.Errorf("%v: exit = %d, stderr = %q", args, code, errb.String())
+		}
 	}
 }
 
@@ -322,11 +315,10 @@ func TestTopologyHasNoXLSXCompanionFlag(t *testing.T) {
 // but-empty object) when no companion was written a caller can
 // branch on its presence alone.
 func TestReportJSONEnvelopeOmitsXLSXArtifactWhenNoCompanion(t *testing.T) {
-	requireEngine(t)
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "report.md")
 	var out, errb bytes.Buffer
-	code := run([]string{"report", repoFixture(t, "valid/mixed-provider.json"), "-o", dest, "--format", "json"}, &out, &errb)
+	code := run([]string{repoFixture(t, "valid/mixed-provider.json"), "-o", dest, "--format", "json"}, &out, &errb)
 	if code != 0 {
 		t.Fatalf("exit = %d, stderr = %s", code, errb.String())
 	}

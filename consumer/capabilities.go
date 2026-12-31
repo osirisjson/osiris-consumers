@@ -1,5 +1,5 @@
 // This file wires the capability entry points. Each runs the same safe
-// path (bounded input, canonical receipt, receipt check, loss-aware
+// path (bounded input, validation by the OSIRIS JSON SDK, loss-aware
 // parse, linear generic index), then builds a format-neutral model and
 // renders it through a checked, deterministic renderer. GenerateAll
 // runs that safe path once and renders every artifact from it.
@@ -7,29 +7,23 @@
 package consumer
 
 import (
+	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
+	"io"
 
+	"go.osirisjson.org/consumers/internal/document"
 	"go.osirisjson.org/consumers/internal/graph"
-	"go.osirisjson.org/consumers/internal/validation"
 )
-
-// sha256Hex is the lower-case hex SHA-256 of b.
-func sha256Hex(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
-}
 
 // GenerateReport produces the vendor-neutral Markdown brief and
 // inventory for a validated OSIRIS JSON document and writes it to
 // req.Output.
 //
-// It runs input, validation, receipt verification, loss-aware parse,
-// and generic indexing, builds the format-neutral report model, and
-// renders it as deterministic Markdown. The returned Result carries the
-// input hash, the receipt, engine warnings, structural anomalies, and
+// It runs input, validation, loss-aware parse, and generic indexing,
+// builds the format-neutral report model, and renders it as
+// deterministic Markdown. The returned Result carries the input hash,
+// the validation report, its warnings, structural anomalies, and
 // the artifact summary (hash and byte count).
 func GenerateReport(ctx context.Context, req Request) (Result, error) {
 	return generate(ctx, req, "report")
@@ -56,18 +50,23 @@ func generate(ctx context.Context, req Request, capability string) (Result, erro
 		return Result{}, fmt.Errorf("%s: %w", capability, ErrNoOutput)
 	}
 
-	view, g, res, err := prepare(ctx, req.Input, req.Options, req.Progress)
+	full, fullGraph, res, err := prepare(ctx, req.Input, req.Options, req.Progress)
 	if err != nil {
 		return res, err
 	}
+	doc, g, sel, err := applyScope(ctx, full, fullGraph, req.Options, req.Progress)
+	if err != nil {
+		return res, err
+	}
+	res.Selection = sel
 
 	emit(req.Progress, StageRendering, "rendering the "+capability+" artifact")
 	var summary, xlsxSummary ArtifactSummary
 	switch capability {
 	case "report":
-		summary, xlsxSummary, err = renderReport(ctx, req.Output, req.XLSXOutput, view.doc, g, res.Validation, req.Options)
+		summary, xlsxSummary, err = renderReport(ctx, req.Output, req.XLSXOutput, doc, g, res.Validation, req.Options, sel)
 	case "topology":
-		summary, err = renderTopology(ctx, req.Output, view.doc, g, req.Options)
+		summary, err = renderTopology(ctx, req.Output, doc, g, req.Options, sel)
 	default:
 		return res, fmt.Errorf("%s: %w", capability, ErrNotImplemented)
 	}
@@ -89,25 +88,26 @@ func generate(ctx context.Context, req Request, capability string) (Result, erro
 
 // GenerateAll produces every artifact the report and topology
 // capabilities can render for one document, from a single pass over
-// the shared safe path: the input is read, validated (the injected
-// Validator runs at most once), receipt-checked, parsed, and indexed
-// exactly once, and every requested artifact is rendered from that same
-// validated view and graph.
+// the shared safe path: the input is read, validated, parsed, and
+// indexed exactly once, and every requested artifact is rendered from
+// that same validated view and graph.
 //
 // Each sink in req is optional; a nil sink skips that artifact. At
 // least one of Markdown, PDF, or Topology must be non-nil, otherwise
-// GenerateAll fails with ErrNoOutput before any work. The PDF is always
-// the vendor-neutral baseline, the same artifact GenerateReport renders
-// with Options.OutputFormat "pdf". The .xlsx companion follows the same
+// GenerateAll fails with ErrNoOutput before any work. The Markdown is
+// rendered once and the PDF is converted from those same bytes, so the
+// two have the same sections, tables, row limits and notices (the
+// Cisco and HPE Aruba Central PDF converts the generic Markdown, see
+// reportPlan). The .xlsx companion follows the same
 // rule as Request.XLSXOutput: it is written only when a recognized
 // vendor's model decides this document needs one, and it requires the
 // Markdown sink, whose text is what invites the reader to open it.
 // Options.OutputFormat is ignored.
 //
 // Artifacts render in a fixed order (Markdown with its companion, then
-// PDF, then topology) and the first render error stops the run; an
-// adapter that stages sinks in memory therefore finalizes nothing on
-// failure.
+// PDF, then topology, then each part's own set, see AllRequest.Parts)
+// and the first render error stops the run; an adapter that stages
+// sinks in memory therefore finalizes nothing on failure.
 func GenerateAll(ctx context.Context, req AllRequest) (AllResult, error) {
 	if err := ctx.Err(); err != nil {
 		return AllResult{}, err
@@ -116,7 +116,7 @@ func GenerateAll(ctx context.Context, req AllRequest) (AllResult, error) {
 		return AllResult{}, fmt.Errorf("all: %w", ErrNoOutput)
 	}
 
-	view, g, res, err := prepare(ctx, req.Input, req.Options, req.Progress)
+	full, fullGraph, res, err := prepare(ctx, req.Input, req.Options, req.Progress)
 	out := AllResult{
 		InputSHA256:    res.InputSHA256,
 		Validation:     res.Validation,
@@ -126,28 +126,63 @@ func GenerateAll(ctx context.Context, req AllRequest) (AllResult, error) {
 	if err != nil {
 		return out, err
 	}
+	doc, g, sel, err := applyScope(ctx, full, fullGraph, req.Options, req.Progress)
+	if err != nil {
+		return out, err
+	}
+	out.Selection = sel
+	opts := req.Options
+	if sel != nil && req.XLSXNameForScope != nil {
+		opts.XLSXCompanionName = req.XLSXNameForScope(sel.FileTag)
+	}
 
-	if req.Markdown != nil {
-		emitRendering(req.Progress, "markdown", "rendering the report artifact (markdown)")
-		opts := req.Options
-		opts.OutputFormat = "markdown"
-		out.Markdown, out.XLSX, err = renderReport(ctx, req.Markdown, req.XLSX, view.doc, g, res.Validation, opts)
+	var parts []reportPart
+	var sinks []PartSinks
+	if req.Markdown != nil || req.PDF != nil || req.Parts != nil {
+		plan, err := planReport(ctx, doc, g, res.Validation, opts, sel)
 		if err != nil {
 			return out, fmt.Errorf("report: %w", err)
 		}
-	}
-	if req.PDF != nil {
-		emitRendering(req.Progress, "pdf", "rendering the report artifact (pdf)")
-		opts := req.Options
-		opts.OutputFormat = "pdf"
-		out.PDF, _, err = renderReport(ctx, req.PDF, nil, view.doc, g, res.Validation, opts)
-		if err != nil {
-			return out, fmt.Errorf("report: %w", err)
+		if req.Parts != nil && plan.parts != nil {
+			parts = plan.parts()
+			names := make([]string, len(parts))
+			for i, p := range parts {
+				sinks = append(sinks, req.Parts(p.part))
+				names[i] = sinks[i].FileName
+			}
+			plan.listParts(names)
+		}
+		if req.Markdown != nil || req.PDF != nil {
+			// The Markdown is rendered once; the PDF converts exactly these
+			// bytes (see renderPDF for the vendors whose PDF converts the
+			// generic Markdown instead).
+			var md bytes.Buffer
+			mdSink := io.Writer(&md)
+			xlsxSink := io.Writer(nil)
+			if req.Markdown != nil {
+				emitRendering(req.Progress, "markdown", "rendering the report artifact (markdown)")
+				mdSink = io.MultiWriter(req.Markdown, &md)
+				xlsxSink = req.XLSX
+			}
+			mdSum, xlsxSum, err := renderMarkdown(ctx, mdSink, xlsxSink, plan, opts)
+			if err != nil {
+				return out, fmt.Errorf("report: %w", err)
+			}
+			if req.Markdown != nil {
+				out.Markdown, out.XLSX = mdSum, xlsxSum
+			}
+			if req.PDF != nil {
+				emitRendering(req.Progress, "pdf", "rendering the report artifact (pdf)")
+				out.PDF, err = renderPDF(ctx, req.PDF, &md, plan, doc, g, res.Validation, opts, sel)
+				if err != nil {
+					return out, fmt.Errorf("report: %w", err)
+				}
+			}
 		}
 	}
 	if req.Topology != nil {
 		emitRendering(req.Progress, "topology", "rendering the topology artifact")
-		out.Topology, err = renderTopology(ctx, req.Topology, view.doc, g, req.Options)
+		out.Topology, err = renderTopology(ctx, req.Topology, doc, g, opts, sel)
 		if err != nil {
 			return out, fmt.Errorf("topology: %w", err)
 		}
@@ -158,90 +193,48 @@ func GenerateAll(ctx context.Context, req AllRequest) (AllResult, error) {
 		}
 	}
 
+	for i, p := range parts {
+		pr, err := renderPart(ctx, p, sinks[i], i+1, len(parts), doc, opts, req.Progress)
+		if err != nil {
+			return out, fmt.Errorf("part %d: %w", i+1, err)
+		}
+		out.Parts = append(out.Parts, pr)
+	}
+
 	emit(req.Progress, StageFinalizing, "artifacts rendered")
 	return out, nil
 }
 
 // prepare runs the shared safe path every capability starts from:
-// bounded input, canonical receipt, receipt check, loss-aware parse,
-// and the linear generic index. It returns the validated view, its
-// graph, and the Result header (hash, receipt, warnings, anomalies).
+// bounded input, validation by the OSIRIS JSON SDK, loss-aware parse,
+// and the linear generic index. It returns the validated document, its
+// graph, and the Result header (hash, report, warnings, anomalies).
 // On failure the returned Result is populated as far as the run got,
 // per the Result contract.
-func prepare(ctx context.Context, input []byte, opts Options, progress func(Progress)) (*Validated, *graph.Graph, Result, error) {
-	profile := opts.ValidationProfile
-	if profile == "" {
-		profile = validation.DefaultProfile
-	}
-
+func prepare(ctx context.Context, input []byte, opts Options, progress func(Progress)) (*document.Document, *graph.Graph, Result, error) {
 	emit(progress, StageValidating, "reading input")
-	input, err := readBytes(Request{Input: input, Options: opts})
+	input, err := readBytes(input, opts.MaxInputBytes)
 	if err != nil {
 		return nil, nil, Result{}, err
 	}
 
-	receipt, err := obtainReceipt(ctx, opts, progress, input, profile)
-	if err != nil {
-		return nil, nil, Result{}, err
+	doc, rep, err := openDocument(ctx, input, opts.ValidationProfile, progress)
+	res := Result{
+		InputSHA256: rep.InputSHA256,
+		Validation:  rep,
+		Warnings:    warningsOf(rep),
 	}
-
-	emit(progress, StageOpening, "verifying validation receipt")
-	view, err := OpenValidated(input, receipt)
 	if err != nil {
-		// Return the receipt with the error so an adapter can surface
-		// the verbatim canonical diagnostics OSIRIS JSON (V-* codes)
-		// and the engine identity even though no capability will run.
-		return nil, nil, Result{
-			InputSHA256: sha256Hex(input),
-			Validation:  receipt,
-			Warnings:    warningsOf(receipt),
-		}, err
+		return nil, nil, res, err
 	}
 
 	emit(progress, StageIndexing, "indexing the generic graph")
-	g, err := graph.Build(ctx, view.doc)
+	g, err := graph.Build(ctx, doc)
 	if err != nil {
 		return nil, nil, Result{}, err
 	}
-
-	return view, g, Result{
-		InputSHA256:    view.InputSHA256(),
-		Validation:     receipt,
-		Warnings:       warningsOf(receipt),
-		GraphAnomalies: exportAnomalies(g.Anomalies),
-	}, nil
-}
-
-// obtainReceipt returns the pre-supplied receipt, or runs the injected
-// validator, or fails with ErrNoReceipt. The reusable library never
-// runs a validator it was not given.
-func obtainReceipt(ctx context.Context, opts Options, progress func(Progress), input []byte, profile string) (ValidationReceipt, error) {
-	if opts.Receipt != nil {
-		return *opts.Receipt, nil
-	}
-	if opts.Validator == nil {
-		return ValidationReceipt{}, ErrNoReceipt
-	}
-	emit(progress, StageValidating, "running canonical validation")
-	receipt, err := opts.Validator.Validate(ctx, input, profile)
-	if err != nil {
-		if ctx.Err() != nil {
-			return ValidationReceipt{}, ctx.Err()
-		}
-		return ValidationReceipt{}, fmt.Errorf("%w: %w", ErrInvalidInput, err)
-	}
-	return receipt, nil
-}
-
-// warningsOf returns the warning-severity diagnostics from a receipt.
-func warningsOf(receipt ValidationReceipt) []Diagnostic {
-	var out []Diagnostic
-	for _, d := range receipt.Diagnostics {
-		if d.Severity == "warning" {
-			out = append(out, d)
-		}
-	}
-	return out
+	res.GraphAnomalies = exportAnomalies(g.Anomalies)
+	return doc, g, res, nil
 }
 
 // exportAnomalies converts internal graph anomalies to the public shape.
