@@ -40,8 +40,8 @@ import (
 // Namespace URIs of the Inkscape and Sodipodi editor attributes and
 // elements.
 const (
-	inkscapeNS = "http://www.inkscape.org/namespaces/inkscape"
-	sodipodiNS = "http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+	inkscapeNS = "http://www.inkscape.org/namespaces/inkscape"        // NOSONAR: XML namespace name, never requested
+	sodipodiNS = "http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" // NOSONAR: XML namespace name, never requested
 )
 
 var (

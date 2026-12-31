@@ -165,7 +165,7 @@ func findURLs(s string) []urlSpan {
 		for end > start && strings.ContainsRune(".,;:!?'", rune(s[end-1])) {
 			end--
 		}
-		if prefix := s[start:end]; prefix != "http://" && prefix != "https://" {
+		if prefix := s[start:end]; prefix != "http://" && prefix != "https://" { // NOSONAR: compares text, opens no connection
 			out = append(out, urlSpan{start: start, end: end, url: prefix})
 		}
 		i = end
