@@ -1,4 +1,4 @@
-package vmanage
+package catalystsdwanmanager
 
 import (
 	"bytes"
@@ -13,35 +13,58 @@ import (
 
 func TestReportRendererOnRealFixture(t *testing.T) {
 	g := fixture(t)
-	m := BuildReportModel(g, document.Metadata{Timestamp: "2026-08-06T16:53:27Z"}, "deadbeef")
+	m := BuildReportModel(g, document.Metadata{Timestamp: "2026-11-13T12:00:00Z"}, "deadbeef")
 
 	var buf bytes.Buffer
-	r := NewReportRenderer(m, time.Time{}, "cisco-vmanage-report.xlsx")
+	r := NewReportRenderer(m, time.Time{}, "cisco-catalyst-sdwan-manager-report.xlsx")
 	if err := r.Render(context.Background(), &buf); err != nil {
 		t.Fatalf("Render: %v", err)
 	}
 	out := buf.String()
 
-	if !strings.HasPrefix(out, "# "+vmanageReportTitle) {
+	if !strings.HasPrefix(out, "# "+sdwanReportTitle) {
 		t.Errorf("unexpected title:\n%s", firstLine(out))
 	}
-	if !strings.Contains(out, "| TEST\\ROUTER01 |") {
+	if !strings.Contains(out, "| LAB\\-RTR01 | BRANCH\\-00 |") {
 		t.Error("Routers section did not list the fixture's own router individually")
 	}
 	// This fixture stays under the .xlsx threshold, so no companion
 	// file should be named anywhere in the report.
-	if strings.Contains(out, "cisco-vmanage-report.xlsx") {
+	if strings.Contains(out, "cisco-catalyst-sdwan-manager-report.xlsx") {
 		t.Error("report named the .xlsx companion file even though NeedsXLSXCompanion is false")
 	}
 	// Below the threshold, Ports must list every port individually in
 	// Markdown (unlike Cisco NX-OS's own always-aggregate Ports
 	// section) otherwise, with no .xlsx companion either, per-port
 	// detail would appear nowhere at all.
-	if !strings.Contains(out, "| TEST\\ROUTER01 | GigabitEthernet0\\/0\\/0 |") {
+	if !strings.Contains(out, "| LAB\\-RTR01 | GigabitEthernet1 |") {
 		t.Error("Ports section did not list an individual port row below the .xlsx threshold")
 	}
 	if !strings.Contains(out, "## Out of scope for this report") {
 		t.Error("missing the out-of-scope section")
+	}
+}
+
+// TestReportRendererOnControllerOnlySite: a control-plane site has no
+// router, and its controllers and their interfaces must still be listed.
+func TestReportRendererOnControllerOnlySite(t *testing.T) {
+	doc, g := loadFixture(t, labFixture)
+	var buf bytes.Buffer
+	r := NewReportRenderer(BuildReportModel(g, doc.Metadata, doc.SHA256()), time.Time{}, "")
+	if err := r.Render(context.Background(), &buf); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	for _, want := range []string{
+		"No `network.router` resources in this document.",
+		"| LAB\\-MANAGER01 | vmanage | MXP |",
+		"| LAB\\-CONTROLLER01 | vsmart | MXP |",
+		"| LAB\\-VALIDATOR01 | vedge\\-cloud | MXP |",
+		"| LAB\\-MANAGER01 | docker0 |",
+		"14 port(s) observed in this snapshot, across 0 router(s) and 3 controller(s).",
+	} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("report missing %q", want)
+		}
 	}
 }
 

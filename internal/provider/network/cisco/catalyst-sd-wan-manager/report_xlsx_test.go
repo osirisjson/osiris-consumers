@@ -1,4 +1,4 @@
-package vmanage
+package catalystsdwanmanager
 
 import (
 	"bytes"
@@ -30,7 +30,7 @@ func TestBuildXLSXSheetsCoversEverySheet(t *testing.T) {
 	g := fixture(t)
 	m := BuildReportModel(g, document.Metadata{}, "deadbeef")
 	sheets := buildXLSXSheets(m)
-	want := []string{"Routers", "Ports"}
+	want := []string{"Routers", "Controllers", "Ports"}
 	if len(sheets) != len(want) {
 		t.Fatalf("len(sheets) = %d, want %d", len(sheets), len(want))
 	}

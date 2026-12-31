@@ -1,10 +1,11 @@
-// This file chooses the draw.io page size for the Cisco vManage
-// confirmed-panel topology, mirroring internal/render/drawio/page.go's
-// (and internal/provider/network/cisco/nxos/page.go's) never-clip,
+// This file chooses the draw.io page size for the Cisco Catalyst SD-WAN
+// Manager confirmed-panel topology, mirroring
+// internal/render/drawio/page.go's (and
+// internal/provider/network/cisco/nxos/page.go's) never-clip,
 // ISO-climb-then-custom policy: climb the ISO 216 landscape series
-// until the content fits, fall back to a custom landscape page above
-// A0 page format.
-package vmanage
+// until the content fits, fall back to a custom landscape page above A0
+// page format.
+package catalystsdwanmanager
 
 import "math"
 
@@ -22,9 +23,9 @@ type PageInfo struct {
 // A0 and therefore needed a custom page.
 func (p PageInfo) ExceedsISOA0() bool { return p.Format == "custom" }
 
-// vmanageISOLandscape is the A4..A0 progression in landscape
+// sdwanISOLandscape is the A4..A0 progression in landscape
 // orientation, at draw.io's 100-DPI convention.
-var vmanageISOLandscape = []PageInfo{
+var sdwanISOLandscape = []PageInfo{
 	{"A4", 1169, 826},
 	{"A3", 1654, 1169},
 	{"A2", 2336, 1654},
@@ -38,7 +39,7 @@ var vmanageISOLandscape = []PageInfo{
 // when the content is taller than it is wide, when the content
 // exceeds landscape A0.
 func choosePage(w, h int) PageInfo {
-	for _, p := range vmanageISOLandscape {
+	for _, p := range sdwanISOLandscape {
 		if w <= p.Width && h <= p.Height {
 			return p
 		}
