@@ -56,8 +56,7 @@ type panelSource struct {
 // Adding a model here means adding its own front/rear SVG pair under
 // assets/drawio/<family>/<model>/ (see
 // internal/provider/network/cisco/nxos/assets/README.md), one entry
-// below, and regenerating the library (go generate), never a guessed or
-// generated illustration.
+// below, never a guessed or generated illustration.
 var confirmedPanelSources = map[string]panelSource{
 	"N9K-C93180YC-FX": {family: "nexus-9k", front: n9kC93180YCFXFrontSVG, rear: n9kC93180YCFXRearSVG},
 	"N9K-C9364C-GX":   {family: "nexus-9k", front: n9kC9364CGXFrontSVG},
