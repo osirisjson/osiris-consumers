@@ -6,6 +6,7 @@ package graph
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,8 +40,8 @@ func TestBuildMixedProviderIsComplete(t *testing.T) {
 	if len(g.Anomalies) != 0 {
 		t.Fatalf("unexpected anomalies: %+v", g.Anomalies)
 	}
-	if len(g.Resources) != 4 || len(g.ResourceIDs) != 4 {
-		t.Errorf("resources indexed = %d/%d, want 4", len(g.Resources), len(g.ResourceIDs))
+	if len(g.Resources) != 6 || len(g.ResourceIDs) != 6 {
+		t.Errorf("resources indexed = %d/%d, want 6", len(g.Resources), len(g.ResourceIDs))
 	}
 	if len(g.Edges) != 3 {
 		t.Errorf("edges = %d, want 3", len(g.Edges))
@@ -285,23 +286,13 @@ func TestGraphHelpers(t *testing.T) {
 	}
 }
 
-// TestBuildProducerFixtures indexes the neutralised per-producer
-// snapshots. They model the real shape of osiris-producer output (ARM
-// and ARN style identifiers, osiris.<vendor>.<kind> types, provider
-// source/type fields, contains* and network.* connection types, all
-// three edge directions, nested groups) and must index cleanly with no
-// anomaly and nothing dropped.
+// TestBuildProducerFixtures indexes the OSIRIS JSON Producer's own
+// golden documents. They carry the real shape of osiris-producer output
+// (ARM and ARN style identifiers, osiris.<vendor>.<kind> types, provider
+// source/type fields, contains* and network.* connection types, nested
+// groups) and must index cleanly with no anomaly and nothing dropped.
 func TestBuildProducerFixtures(t *testing.T) {
-	cases := []struct {
-		file                     string
-		resources, conns, groups int
-	}{
-		{producerFixtures[0], 126, 129, 29},
-		{producerFixtures[1], 84, 107, 4},
-		{producerFixtures[2], 17, 16, 1},
-		{producerFixtures[3], 17, 11, 0},
-	}
-	for _, tc := range cases {
+	for _, tc := range producerFixtures {
 		t.Run(tc.file, func(t *testing.T) {
 			g, err := Build(context.Background(), load(t, tc.file))
 			if err != nil {
@@ -331,21 +322,98 @@ func TestBuildProducerFixtures(t *testing.T) {
 	}
 }
 
-// producerFixtures is the set of neutralised per-producer snapshots
-// under testdata/producer/, by repo-relative path from testdata/.
-var producerFixtures = []string{
-	"producer/hyperscaler/azure/azure.json",
-	"producer/hyperscaler/aws/aws.json",
-	"producer/network/cisco/apic/cisco-apic.json",
-	"producer/network/cisco/nxos/cisco-nxos.json",
-	"producer/network/cisco/vmanage/cisco-vmanage.json",
-	"producer/network/hpe/arubacentral/hpe-arubacentral.json",
+// producerFixtures is every OSIRIS JSON Producer golden document under
+// testdata/osiris/, by path from testdata/, with its own counts.
+var producerFixtures = []struct {
+	file                     string
+	resources, conns, groups int
+}{
+	{"osiris/hyperscalers/aws/core-vpc/purpose/golden_audit.json", 8, 7, 2},
+	{"osiris/hyperscalers/aws/core-vpc/purpose/golden_documentation.json", 8, 7, 2},
+	{"osiris/hyperscalers/aws/s3-unverified/purpose/golden_audit.json", 2, 0, 1},
+	{"osiris/hyperscalers/aws/s3-unverified/purpose/golden_documentation.json", 2, 0, 1},
+	{"osiris/hyperscalers/aws/shared-tgw/purpose/golden_audit.json", 6, 4, 3},
+	{"osiris/hyperscalers/aws/shared-tgw/purpose/golden_documentation.json", 6, 4, 3},
+	{"osiris/hyperscalers/azure/hub-spoke/hub/purpose/golden_audit.json", 54, 61, 7},
+	{"osiris/hyperscalers/azure/hub-spoke/hub/purpose/golden_documentation.json", 49, 45, 7},
+	{"osiris/hyperscalers/azure/hub-spoke/spoke/purpose/golden_audit.json", 47, 46, 7},
+	{"osiris/hyperscalers/azure/hub-spoke/spoke/purpose/golden_documentation.json", 42, 38, 7},
+	{"osiris/network/hpe/arubacentral/lab_campus/purpose/branch_00/golden_audit.json", 10, 10, 3},
+	{"osiris/network/hpe/arubacentral/lab_campus/purpose/branch_00/golden_audit_raw.json", 10, 10, 3},
+	{"osiris/network/hpe/arubacentral/lab_campus/purpose/branch_00/golden_documentation.json", 10, 10, 3},
+	{"osiris/network/hpe/arubacentral/lab_campus/purpose/mxp/golden_audit.json", 33, 40, 9},
+	{"osiris/network/hpe/arubacentral/lab_campus/purpose/mxp/golden_audit_raw.json", 33, 40, 9},
+	{"osiris/network/hpe/arubacentral/lab_campus/purpose/mxp/golden_documentation.json", 33, 40, 9},
+	{"osiris/network/hpe/arubacentral/lab_campus/purpose/office_00/golden_audit.json", 1, 0, 1},
+	{"osiris/network/hpe/arubacentral/lab_campus/purpose/office_00/golden_audit_raw.json", 1, 0, 1},
+	{"osiris/network/hpe/arubacentral/lab_campus/purpose/office_00/golden_documentation.json", 1, 0, 1},
+	{"osiris/network/hpe/arubacentral/partial_permissions/purpose/factory_00/golden_documentation.json", 3, 2, 1},
+	{"osiris/network/cisco/apic/lab_fabric/purpose/golden_audit.json", 85, 108, 14},
+	{"osiris/network/cisco/apic/lab_fabric/purpose/golden_documentation.json", 82, 103, 14},
+	{"osiris/network/cisco/apic/lab_fabric_partial/purpose/golden_audit.json", 74, 89, 14},
+	{"osiris/network/cisco/apic/lab_fabric_partial/purpose/golden_documentation.json", 70, 84, 14},
+	{"osiris/network/cisco/catalyst-sd-wan-manager/contract_20_18/purpose/branch_00_golden_audit.json", 6, 5, 1},
+	{"osiris/network/cisco/catalyst-sd-wan-manager/contract_20_18/purpose/branch_00_golden_documentation.json", 6, 5, 1},
+	{"osiris/network/cisco/catalyst-sd-wan-manager/contract_26_1/purpose/branch_00_golden_audit.json", 6, 5, 1},
+	{"osiris/network/cisco/catalyst-sd-wan-manager/contract_26_1/purpose/branch_00_golden_documentation.json", 6, 5, 1},
+	{"osiris/network/cisco/catalyst-sd-wan-manager/contract_26_2/purpose/branch_00_golden_audit.json", 6, 5, 1},
+	{"osiris/network/cisco/catalyst-sd-wan-manager/contract_26_2/purpose/branch_00_golden_documentation.json", 6, 5, 1},
+	{"osiris/network/cisco/catalyst-sd-wan-manager/lab_cross_site/purpose/branch_00_golden_audit.json", 8, 7, 1},
+	{"osiris/network/cisco/catalyst-sd-wan-manager/lab_cross_site/purpose/branch_00_golden_documentation.json", 8, 7, 1},
+	{"osiris/network/cisco/catalyst-sd-wan-manager/lab_cross_site/purpose/mxp_golden_audit.json", 5, 4, 1},
+	{"osiris/network/cisco/catalyst-sd-wan-manager/lab_cross_site/purpose/mxp_golden_documentation.json", 5, 4, 1},
+	{"osiris/network/cisco/catalyst-sd-wan-manager/lab_cross_site/purpose/office_00_golden_audit.json", 6, 5, 1},
+	{"osiris/network/cisco/catalyst-sd-wan-manager/lab_cross_site/purpose/office_00_golden_documentation.json", 6, 5, 1},
+	{"osiris/network/cisco/catalyst-sd-wan-manager/lab_sdwan/purpose/golden_audit.json", 17, 14, 1},
+	{"osiris/network/cisco/catalyst-sd-wan-manager/lab_sdwan/purpose/golden_documentation.json", 17, 14, 1},
+	{"osiris/network/cisco/iosxe/C9300_24T/purpose/golden_audit.json", 15, 15, 1},
+	{"osiris/network/cisco/iosxe/C9300_24T/purpose/golden_documentation.json", 15, 15, 1},
+	{"osiris/network/cisco/iosxe/c8000v/purpose/golden_audit.json", 24, 23, 2},
+	{"osiris/network/cisco/iosxe/c8000v/purpose/golden_documentation.json", 12, 11, 2},
+	{"osiris/network/cisco/iosxe/isr4451/purpose/golden_audit.json", 10, 9, 2},
+	{"osiris/network/cisco/iosxe/isr4451/purpose/golden_documentation.json", 8, 7, 2},
+	{"osiris/network/cisco/nxos/n9k_c9300v/purpose/golden_audit.json", 121, 579, 13},
+	{"osiris/network/cisco/nxos/n9k_c9300v/purpose/golden_documentation.json", 119, 577, 13},
+}
+
+// TestProducerFixturesListIsComplete keeps producerFixtures in step with
+// testdata/osiris/: a document added there must be listed here. The
+// OSIRIS JSON Producer's golden documents live in purpose/ directories;
+// the raw vendor captures some OSIRIS JSON Producers ship beside them
+// (for example the Azure replay inputs under az/) are not OSIRIS JSON
+// documents.
+func TestProducerFixturesListIsComplete(t *testing.T) {
+	listed := map[string]bool{}
+	for _, tc := range producerFixtures {
+		listed[tc.file] = true
+	}
+	root := filepath.Join("..", "..", "testdata")
+	err := filepath.WalkDir(filepath.Join(root, "osiris"), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(p) != ".json" {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if !strings.Contains(rel, "/purpose/") {
+			return nil
+		}
+		if !listed[rel] {
+			t.Errorf("%s is not in producerFixtures", rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestBuildProducerFixturesCoverEdgeDirections(t *testing.T) {
 	seen := map[string]bool{}
-	for _, f := range producerFixtures {
-		g, err := Build(context.Background(), load(t, f))
+	for _, tc := range producerFixtures {
+		g, err := Build(context.Background(), load(t, tc.file))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -355,7 +423,7 @@ func TestBuildProducerFixturesCoverEdgeDirections(t *testing.T) {
 	}
 	for _, d := range []string{"forward", "bidirectional"} {
 		if !seen[d] {
-			t.Errorf("no producer fixture exercises direction %q", d)
+			t.Errorf("no OSIRIS JSON Producer fixture exercises direction %q", d)
 		}
 	}
 }

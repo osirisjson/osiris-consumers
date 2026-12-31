@@ -1,5 +1,6 @@
 // Package artifact performs the private, atomic, no-clobber
-// finalization of a rendered consumer artifact and records its manifest.
+// finalization of a rendered OSIRIS JSON Consumer artifact and records
+// its manifest.
 //
 // Every write goes to a private temporary file in the target directory,
 // flushed, synced, and closed with every error checked, and is only

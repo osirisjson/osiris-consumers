@@ -1,5 +1,5 @@
 // Package topology builds a format-neutral topology model of one
-// canonically validated OSIRIS JSON 1.x document.
+// validated OSIRIS JSON 1.x document.
 //
 // The model is literal and complete: every resource becomes exactly one
 // node, every connection becomes exactly one edge carrying the

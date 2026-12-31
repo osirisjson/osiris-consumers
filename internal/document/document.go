@@ -2,7 +2,7 @@
 // of an OSIRIS JSON 1.x document.
 //
 // The package keeps the original input bytes and their SHA-256 hash
-// untouched alongside a parsed view of the known OSIRIS 1.x fields.
+// untouched alongside a parsed view of the known OSIRIS JSON 1.x fields.
 // Every object level also retains its unknown fields as raw JSON, and
 // the freeform "properties" and "extensions" payloads are held verbatim,
 // so nothing in the input is silently discarded.
@@ -53,10 +53,11 @@ func (d *Document) SHA256() string { return d.sha256 }
 type Metadata struct {
 	// Timestamp is the snapshot time as written in the document
 	// (an RFC 3339 date-time string). It is not parsed into a time
-	// value here; consumers that need a time.Time parse it themselves.
+	// value here; callers that need a time.Time parse it themselves.
 	Timestamp string
-	// Generator identifies the producer that emitted the document, when
-	// present. It is nil when the document omits "metadata.generator".
+	// Generator identifies the OSIRIS JSON Producer that emitted the
+	// document, when present. It is nil when the document omits
+	// "metadata.generator".
 	Generator *Generator
 	// Scope is the optional "metadata.scope" object, kept as raw JSON.
 	Scope json.RawMessage

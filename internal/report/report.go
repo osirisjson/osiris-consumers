@@ -1,5 +1,5 @@
 // Package report builds a format-neutral inventory model of one
-// canonically validated OSIRIS JSON 1.x document.
+// validated OSIRIS JSON 1.x document.
 //
 // The model is a faithful, vendor-neutral census: every resource,
 // connection, group, provider, and type in the document is represented
@@ -12,6 +12,8 @@
 // Every collection the model builds is emitted in a total, documented
 // order so a renderer over stable input produces byte-identical output.
 package report
+
+import "sort"
 
 // A Report is the complete format-neutral inventory of one document.
 //
@@ -35,6 +37,12 @@ type Report struct {
 	// ConnectionTypes is the per-type connection breakdown, sorted by
 	// type.
 	ConnectionTypes []TypeBreakdown
+	// Regions is the per-region resource breakdown over every resource
+	// (provider.region verbatim, never bounded by a row limit), sorted
+	// by region. RegionlessResources counts the resources that carry no
+	// provider.region.
+	Regions             []RegionBreakdown
+	RegionlessResources int
 	// Resources lists every resource, sorted by ID then type.
 	Resources []ResourceEntry
 	// Connections lists every connection, sorted by ID, type, source,
@@ -44,7 +52,7 @@ type Report struct {
 	Groups []GroupEntry
 	// Anomalies are the structural inconsistencies the graph index
 	// found, in the graph's deterministic order. They are defensive
-	// notes about the document's own references, not canonical
+	// notes about the document's own references, not OSIRIS JSON SDK
 	// diagnostics and not graded.
 	Anomalies []AnomalyEntry
 	// Truncations records any section a row bound shortened, with the
@@ -53,11 +61,38 @@ type Report struct {
 	Truncations []Truncation
 }
 
+// RegionBreakdown is the number of resources whose provider.region is
+// Region.
+type RegionBreakdown struct {
+	Region string
+	Count  int
+}
+
+// TopResourceTypes returns up to n entries of ResourceTypes ordered by
+// count, highest first, ties broken by type. It is a view over
+// ResourceTypes, not a separate census.
+func (r *Report) TopResourceTypes(n int) []TypeBreakdown {
+	out := append([]TypeBreakdown(nil), r.ResourceTypes...)
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].Type < out[j].Type
+	})
+	if len(out) > n {
+		out = out[:n]
+	}
+	return out
+}
+
+// EngineName names the validation engine behind every report.
+const EngineName = "OSIRIS JSON SDK"
+
 // DocumentInfo is the document header and the validation provenance the
 // report was produced under.
 type DocumentInfo struct {
-	// OSIRISVersion is the document's declared "version" string.
-	OSIRISVersion string
+	// OSIRISJSONVersion is the document's declared "version" string.
+	OSIRISJSONVersion string
 	// Timestamp is "metadata.timestamp" verbatim; it is not parsed.
 	Timestamp string
 	// GeneratorName and GeneratorVersion are "metadata.generator"
@@ -73,13 +108,13 @@ type DocumentInfo struct {
 	// bytes.
 	InputSHA256 string
 	// EngineName, EngineVersion, Profile, and SpecificationVersion come
-	// from the validation receipt.
+	// from the OSIRIS JSON SDK validation report.
 	EngineName           string
 	EngineVersion        string
 	Profile              string
 	SpecificationVersion string
 	// ErrorCount and WarningCount are the engine's own totals from the
-	// receipt. A report is only built for an error-free receipt, so
+	// report. An inventory is only built for a conforming document, so
 	// ErrorCount is always zero here; it is carried for display.
 	ErrorCount   int
 	WarningCount int
