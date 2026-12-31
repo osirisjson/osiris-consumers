@@ -26,9 +26,10 @@ func TestXLSXRendersOneSheetPerCategoryPlusResourceGroups(t *testing.T) {
 			sheetFiles++
 		}
 	}
-	// 1 resource-groups sheet + 11 confirmed categories + 1 "Other
-	// resources" sheet.
-	want := 1 + len(categoryOrder) + 1
+	// 1 subscriptions sheet + 1 resource-groups sheet + 11 confirmed
+	// categories + 1 "Other resources" sheet + 5 evidence sheets (all
+	// resources, connections, groups, group members, regions).
+	want := 2 + len(categoryOrder) + 1 + 5
 	if sheetFiles != want {
 		t.Errorf("workbook has %d worksheet parts, want %d", sheetFiles, want)
 	}

@@ -34,6 +34,7 @@ import (
 	"go.osirisjson.org/consumers/internal/graph"
 	"go.osirisjson.org/consumers/internal/render"
 	"go.osirisjson.org/consumers/internal/render/drawio"
+	"go.osirisjson.org/consumers/internal/scope"
 	"go.osirisjson.org/consumers/internal/topology"
 )
 
@@ -50,10 +51,10 @@ const (
 	footerH        = 30 // the footer text row's own height
 	footerBlockGap = 40 // horizontal gap between adjacent footer text blocks
 
-	footerOsirisW    = 649 // "OSIRIS JSON" credit line fixed text, never data-dependent
-	footerTimestampW = 156
-	footerScopeW     = 116
-	footerGeneratorW = 239
+	footerOSIRISJSONW = 649 // "OSIRIS JSON" credit line fixed text, never data-dependent
+	footerTimestampW  = 156
+	footerScopeW      = 116
+	footerGeneratorW  = 239
 
 	iconSlotW = 160 // packing pitch for a member-icon grid: room for the label below the icon
 	iconSlotH = 90
@@ -73,10 +74,24 @@ type TopologyRenderer struct {
 	tenant            map[string]string
 	subscription      map[string]string
 	crossSubscription map[string]bool
+	ownTenants        map[string]bool
+	catalog           azureCatalog
+	edgeLabel         map[string]string
+	edgeIndex         map[string][]int
 	consumedEdgeIDs   map[string]bool
 	scope             azureScope
 	metadata          document.Metadata
 	artifact          time.Time
+
+	// selection is the scope this page was selected with, nil for the
+	// whole document; counts accounts for its selected connections once
+	// Render has run (see selection_topology.go).
+	selection *scope.Selection
+	counts    RelationshipCounts
+
+	// addressRange is each subnet's and virtual network's recorded
+	// address ranges, joined; absent when the document records none.
+	addressRange map[string]string
 }
 
 // azureScope is "metadata.scope" as this package discloses it, the
@@ -84,12 +99,11 @@ type TopologyRenderer struct {
 // Signature section (report_render.go) shows every field here, so this
 // one decode covers both renderers.
 type azureScope struct {
-	Name          string   `json:"name"`
-	Purpose       string   `json:"purpose"`
-	Providers     []string `json:"providers"`
-	Accounts      []string `json:"accounts"`
-	Regions       []string `json:"regions"`
-	Subscriptions []string `json:"subscriptions"`
+	Name      string   `json:"name"`
+	Purpose   string   `json:"purpose"`
+	Providers []string `json:"providers"`
+	Accounts  []string `json:"accounts"`
+	Regions   []string `json:"regions"`
 }
 
 func decodeAzureScope(raw json.RawMessage) azureScope {
@@ -110,31 +124,58 @@ func decodeAzureScope(raw json.RawMessage) azureScope {
 // own the footer's own "Snapshot created on" is the document's own
 // metadata.timestamp instead.
 func NewTopologyRenderer(model *topology.Topology, g *graph.Graph, md document.Metadata, artifactTime time.Time) *TopologyRenderer {
+	catalog := decodeCatalog(md)
 	armType := make(map[string]string, len(model.Nodes))
 	nodeType := make(map[string]string, len(model.Nodes))
 	extraLabel := make(map[string]string, len(model.Nodes))
+	addressRange := make(map[string]string)
 	tenant := make(map[string]string, len(model.Nodes))
 	subscription := make(map[string]string, len(model.Nodes))
 	crossSubscription := make(map[string]bool, len(model.Nodes))
+	ownTenants := make(map[string]bool)
+	for _, t := range catalog.exportedTenants() {
+		ownTenants[t] = true
+	}
 	for _, n := range model.Nodes {
 		res, ok := g.Resources[n.ID]
 		if ok {
 			armType[n.ID] = res.Provider.Type
-			tenant[n.ID] = res.Provider.Tenant
-			subscription[n.ID] = res.Provider.Subscription
+			sub := subscriptionOf(res.Provider)
+			subscription[n.ID] = sub
+			t := res.Provider.Tenant
+			if t == "" {
+				// The catalog's own per-subscription tenant is the OSIRIS JSON
+				// Producer's assertion, not an inference; a subscription it does
+				// not cover stays tenant-less.
+				t, _ = catalog.subscriptionTenant(sub)
+			}
+			tenant[n.ID] = t
 			if v, vok := azurePropertyString(decodeAzureProperties(res.Properties), "cross_subscription"); vok && v == "true" {
 				crossSubscription[n.ID] = true
+			} else if res.Provider.Tenant != "" {
+				// A resource this document scopes is, by definition,
+				// in the document's own tenant.
+				ownTenants[res.Provider.Tenant] = true
 			}
 		}
 		nodeType[n.ID] = n.Type
 		if ok {
+			if ranges, applies := addressRanges(n.Type, res.Properties); applies && len(ranges) > 0 {
+				addressRange[n.ID] = addressRangeText(ranges)
+			}
 			if lines := propertyLabelLines(n.Type, res.Properties); lines != "" {
 				extraLabel[n.ID] = lines
 			}
 		}
 	}
 	neighbors := make(map[string][]string, len(model.Nodes))
+	edgeLabel := make(map[string]string)
 	for _, e := range model.Edges {
+		if c, ok := g.Connections[e.ID]; ok {
+			if l := connectionDetail(e.Type, c.Properties); l != "" {
+				edgeLabel[e.ID] = l
+			}
+		}
 		if !e.SourceResolved || !e.TargetResolved {
 			continue
 		}
@@ -150,6 +191,10 @@ func NewTopologyRenderer(model *topology.Topology, g *graph.Graph, md document.M
 		tenant:            tenant,
 		subscription:      subscription,
 		crossSubscription: crossSubscription,
+		ownTenants:        ownTenants,
+		catalog:           catalog,
+		edgeLabel:         edgeLabel,
+		addressRange:      addressRange,
 		consumedEdgeIDs:   make(map[string]bool),
 		scope:             decodeAzureScope(md.Scope),
 		metadata:          md,
@@ -157,16 +202,80 @@ func NewTopologyRenderer(model *topology.Topology, g *graph.Graph, md document.M
 	}
 }
 
-// neighborsOfType returns every node directly edge-connected to id
-// (either direction) whose OSIRIS JSON type is exactly wantType.
-func (r *TopologyRenderer) neighborsOfType(id, wantType string) []string {
-	var out []string
-	for _, nb := range r.neighbors[id] {
-		if r.nodeType[nb] == wantType {
-			out = append(out, nb)
+// incidentEdges returns the indexes into r.model.Edges of every
+// resolved edge with id as an endpoint, in model order. The index is
+// built on first use, so a renderer assembled directly from a model
+// (as the package's own tests do) needs no extra setup.
+func (r *TopologyRenderer) incidentEdges(id string) []int {
+	if r.edgeIndex == nil {
+		r.edgeIndex = make(map[string][]int, len(r.model.Nodes))
+		for i, e := range r.model.Edges {
+			if !e.SourceResolved || !e.TargetResolved {
+				continue
+			}
+			r.edgeIndex[e.Source] = append(r.edgeIndex[e.Source], i)
+			if e.Target != e.Source {
+				r.edgeIndex[e.Target] = append(r.edgeIndex[e.Target], i)
+			}
 		}
 	}
+	return r.edgeIndex[id]
+}
+
+// associatedVia returns every node of OSIRIS JSON type wantType that a
+// connection of one of connTypes joins to id, in either direction,
+// each at most once, in model edge order. Restricting the connection
+// type keeps a structural projection (a badge, a wrapper) tied to the
+// relationship it actually depicts, never to whatever other edge two
+// resources of those types might also share.
+func (r *TopologyRenderer) associatedVia(id, wantType string, connTypes ...string) []string {
+	var out []string
+	seen := make(map[string]bool)
+	for _, i := range r.incidentEdges(id) {
+		e := r.model.Edges[i]
+		if !containsString(connTypes, e.Type) {
+			continue
+		}
+		other := e.Target
+		if e.Target == id {
+			other = e.Source
+		}
+		if other == id || seen[other] || r.nodeType[other] != wantType {
+			continue
+		}
+		seen[other] = true
+		out = append(out, other)
+	}
 	return out
+}
+
+// containedChildren returns every node of type wantType that id is the
+// source of a "contains" connection to ("source contains target"), each
+// at most once, in model edge order.
+func (r *TopologyRenderer) containedChildren(id, wantType string) []string {
+	var out []string
+	seen := make(map[string]bool)
+	for _, i := range r.incidentEdges(id) {
+		e := r.model.Edges[i]
+		if e.Type != "contains" || e.Source != id || e.Target == id {
+			continue
+		}
+		if seen[e.Target] || r.nodeType[e.Target] != wantType {
+			continue
+		}
+		seen[e.Target] = true
+		out = append(out, e.Target)
+	}
+	return out
+}
+
+func containsString(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
 }
 
 // propertyLabelLines returns the "<br>"-joined extra label lines a
@@ -176,9 +285,9 @@ func (r *TopologyRenderer) neighborsOfType(id, wantType string) []string {
 // a diagram label has no fixed column to disclose absence in, and
 // omitting an optional line keeps the diagram legible. Any other
 // OSIRIS JSON type contributes no extra line.
-func propertyLabelLines(osirisType string, rawProperties json.RawMessage) string {
+func propertyLabelLines(osirisjsonType string, rawProperties json.RawMessage) string {
 	var keys []string
-	switch osirisType {
+	switch osirisjsonType {
 	case "network.interface":
 		keys = []string{"private_ip"}
 	case "osiris.azure.publicip":
@@ -203,7 +312,7 @@ func propertyLabelLines(osirisType string, rawProperties json.RawMessage) string
 
 // decodeAzureProperties decodes a resource's raw "properties" object
 // best-effort; a malformed or absent value yields nil, never an error
-// (the receipt already gates malformed input at the document level).
+// (validation already gates malformed input at the document level).
 func decodeAzureProperties(raw json.RawMessage) map[string]json.RawMessage {
 	if len(raw) == 0 {
 		return nil
@@ -252,10 +361,11 @@ func ChooseTopologyPage(model *topology.Topology, g *graph.Graph) PageInfo {
 func (r *TopologyRenderer) layoutTopology(idx *hierarchyIndex) (roots, ungroupedBoxes []placedGroup, ungrouped []placedNode, page PageInfo) {
 	layoutAt := func(pageW int) (roots, ungroupedBoxes []placedGroup, ungrouped []placedNode, totalW, totalH int) {
 		availWidth := pageW - pageMargin - pageMarginRight
-		roots, contentW, contentH := r.placeRoots(idx, pageMargin, pageMargin+headerH, availWidth)
-		ungroupedBoxes, ungrouped, ungroupedW, ungroupedH := r.placeUngrouped(idx, pageMargin, pageMargin+headerH+contentH, availWidth)
+		header := r.headerHeight()
+		roots, contentW, contentH := r.placeRoots(idx, pageMargin, pageMargin+header, availWidth)
+		ungroupedBoxes, ungrouped, ungroupedW, ungroupedH := r.placeUngrouped(idx, pageMargin, pageMargin+header+contentH, availWidth)
 		totalW = maxInt(contentW, ungroupedW) + pageMargin + pageMarginRight
-		totalH = headerH + contentH + ungroupedH + footerBandH
+		totalH = header + contentH + ungroupedH + footerBandH
 		return roots, ungroupedBoxes, ungrouped, totalW, totalH
 	}
 	for _, cand := range isoLandscape {
@@ -279,6 +389,9 @@ func (r *TopologyRenderer) Render(ctx context.Context, w io.Writer) error {
 
 	idx := buildHierarchyIndex(m)
 	roots, ungroupedBoxes, ungrouped, page := r.layoutTopology(idx)
+	// Every line is decided before any cell is written, so each
+	// connection type that has a line gets its own layer.
+	edges, layers := r.planEdges(idx, placedCells(roots, ungroupedBoxes, ungrouped))
 
 	p.raw(`<mxfile host="osirisjson-consumer docs.osirisjson.org/osiris-consumers/getting-started">` + "\n")
 	p.raw(`  <diagram id="osirisjson-azure-topology" name="OSIRIS JSON Microsoft Azure topology">` + "\n")
@@ -287,7 +400,10 @@ func (r *TopologyRenderer) Render(ctx context.Context, w io.Writer) error {
 		page.Width, page.Height))
 	p.raw(`      <root>` + "\n")
 	p.raw(`        <mxCell id="0" />` + "\n")
-	p.raw(`        <mxCell id="1" parent="0" />` + "\n")
+	p.raw(`        <mxCell id="1" value="Resources" parent="0" />` + "\n")
+	for _, l := range layers {
+		p.raw(fmt.Sprintf(`        <mxCell id="%s" value="%s" parent="0" />`+"\n", drawio.Attr(l.id), drawio.Attr(l.name)))
+	}
 
 	p.cell("logo", "1", drawio.LogoStyle, "", geomRect(rect{pageMargin, pageMargin, drawio.LogoIntrinsicW, drawio.LogoIntrinsicH}))
 	p.cell("title", "1", titleStyle, r.titleValue(), geomRect(rect{page.Width - pageMargin - titleW, pageMargin, titleW, titleH}))
@@ -296,8 +412,6 @@ func (r *TopologyRenderer) Render(ctx context.Context, w io.Writer) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-
-	drawn := make(map[string]bool, len(idx.cellID))
 
 	var emitContainer func(box placedGroup, parentID string) error
 	emitContainer = func(box placedGroup, parentID string) error {
@@ -310,10 +424,8 @@ func (r *TopologyRenderer) Render(ctx context.Context, w io.Writer) error {
 			iw, ih := containerIconSize(iconPath)
 			p.cell(box.id+"-icon", box.id, groupIconStyle(iconPath), "", geomRect(rect{7, 6, iw, ih}))
 		}
-		drawn[box.id] = true
 		for _, n := range box.members {
 			p.cell(n.id, n.parent, n.style, n.value, geomRect(n.geom))
-			drawn[n.id] = true
 		}
 		for _, c := range box.children {
 			if err := emitContainer(c, box.id); err != nil {
@@ -334,41 +446,23 @@ func (r *TopologyRenderer) Render(ctx context.Context, w io.Writer) error {
 	}
 	for _, n := range ungrouped {
 		p.cell(n.id, "1", n.style, n.value, geomRect(n.geom))
-		drawn[n.id] = true
 	}
 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 
-	// One edge per connection whose both endpoints this page actually
-	// drew. A hidden-type endpoint (icons.go's hiddenResourceTypes) or
-	// an endpoint this page never placed for any other reason curates
-	// the edge off this page too it stays a literal edge in the
-	// generic topology.Topology model underneath, just not
-	// drawn here.
-	edgeSeq := 0
-	for _, e := range m.Edges {
-		if r.consumedEdgeIDs[e.ID] {
-			// Already shown structurally a boundary badge (NSG) or a
-			// wrapper nesting both endpoints together (VM<->NIC) a
-			// redundant line here would show the same relationship
-			// twice.
-			continue
-		}
-		src, srcOK := idx.cellID[e.Source]
-		dst, dstOK := idx.cellID[e.Target]
-		if !srcOK || !dstOK || !drawn[src] || !drawn[dst] {
-			continue
-		}
-		style, label := r.edgeStyleAndLabel(e)
-		p.edge("e"+strconv.Itoa(edgeSeq), src, dst, style, drawio.Attr(label))
-		edgeSeq++
-		if edgeSeq%1024 == 0 {
+	for i, e := range edges {
+		p.edge("e"+strconv.Itoa(i), e.layer, e.src, e.dst, e.style, drawio.Attr(e.label))
+		if (i+1)%1024 == 0 {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
 		}
+	}
+
+	if r.selection != nil {
+		r.emitSelectionBanner(p, page.Width)
 	}
 
 	p.raw(`      </root>` + "\n")
@@ -385,7 +479,11 @@ func (r *TopologyRenderer) Render(ctx context.Context, w io.Writer) error {
 // containers.
 func (r *TopologyRenderer) titleValue() string {
 	c := r.model.Counts()
-	label := "<b>" + escapeHTML(r.scope.Name) + "</b><div>" +
+	name := escapeHTML(r.scope.Name)
+	if r.selection != nil {
+		name += " (selected resource groups)"
+	}
+	label := "<b>" + name + "</b><div>" +
 		fmt.Sprintf("%d nodes, %d edges, %d groups", c.Nodes, c.Edges, c.Groups) + "</div>"
 	return drawio.Attr(label)
 }
@@ -406,7 +504,7 @@ func containerStyle(groupType string) (style, iconPath string) {
 	case groupType == "azure.vmwrapper":
 		return vmWrapperStyle, ""
 	case childContainerTypes[groupType]:
-		path, _ := iconForOSIRISType(groupType)
+		path, _ := iconForOSIRISJSONType(groupType)
 		return childContainerStyle, path
 	case groupType == "azure.crosssubscription":
 		return subscriptionStyle, ""
@@ -444,7 +542,7 @@ func (r *TopologyRenderer) emitFooter(p *xmlPrinter, pageW, pageH int) {
 	timestampX := scopeX - footerBlockGap - footerTimestampW
 
 	p.cell("footer-osirisjson", "1", footerTextStyle, drawio.Attr("<b>OSIRIS JSON</b><br>This topology was created with OSIRIS JSON. Read more on https://osirisjson.org"),
-		geomRect(rect{pageMargin, footerY, footerOsirisW, footerH}))
+		geomRect(rect{pageMargin, footerY, footerOSIRISJSONW, footerH}))
 	p.cell("footer-timestamp", "1", footerTextStyle, drawio.Attr("<div><b>Snapshot created on</b></div><div>"+ts+"</div>"),
 		geomRect(rect{timestampX, footerY, footerTimestampW, footerH}))
 	p.cell("footer-scope", "1", footerTextStyle, drawio.Attr("<div><b>Snapshot scope</b></div><div>"+purpose+"</div>"),
@@ -486,7 +584,7 @@ func escapeHTML(s string) string {
 // iconPathFor checks an ARM-type-specific entry first (icons.go's
 // armTypeIcon e.g. a VM Scale Set's own ARM type overrides the
 // generic "compute.cluster" default below), then falls back to n's
-// OSIRIS JSON type (osirisTypeIcon e.g. every other compute.cluster
+// OSIRIS JSON type (osirisjsonTypeIcon e.g. every other compute.cluster
 // resource, or one with no recorded ARM type at all).
 func (r *TopologyRenderer) iconPathFor(n topology.Node) (string, bool) {
 	if armType, ok := r.armType[n.ID]; ok {
@@ -494,13 +592,13 @@ func (r *TopologyRenderer) iconPathFor(n topology.Node) (string, bool) {
 			return path, true
 		}
 	}
-	return iconForOSIRISType(n.Type)
+	return iconForOSIRISJSONType(n.Type)
 }
 
 // nodeStyleFor returns the icon style for n when its ARM native type is
 // recognized, or the generic plain rectangle style otherwise.
 func (r *TopologyRenderer) nodeStyleFor(n topology.Node) string {
-	if style, ok := stencilStyleForOSIRISType(n.Type); ok {
+	if style, ok := stencilStyleForOSIRISJSONType(n.Type); ok {
 		return style
 	}
 	if path, ok := r.iconPathFor(n); ok {
@@ -513,7 +611,7 @@ func (r *TopologyRenderer) nodeStyleFor(n topology.Node) string {
 // icon's real, non-distorting size (icons.go) for a recognized ARM
 // type, or the plain nodeW x nodeH rectangle otherwise.
 func (r *TopologyRenderer) nodeSizeFor(n topology.Node) (w, h int) {
-	if _, ok := stencilStyleForOSIRISType(n.Type); ok {
+	if _, ok := stencilStyleForOSIRISJSONType(n.Type); ok {
 		return defaultResourceIconSize, defaultResourceIconSize
 	}
 	if path, ok := r.iconPathFor(n); ok {
@@ -528,7 +626,7 @@ func (r *TopologyRenderer) nodeSizeFor(n topology.Node) (w, h int) {
 // the two cases pitchFor packs at the compact iconSlotW/iconSlotH
 // pitch.
 func (r *TopologyRenderer) hasCompactVisual(n topology.Node) bool {
-	if _, ok := stencilStyleForOSIRISType(n.Type); ok {
+	if _, ok := stencilStyleForOSIRISJSONType(n.Type); ok {
 		return true
 	}
 	_, ok := r.iconPathFor(n)
@@ -560,12 +658,12 @@ func (r *TopologyRenderer) pitchFor(nodes []topology.Node) (w, h int) {
 // edge assigns it) as its own container via composeVNets, exactly like
 // one that does belong to a resource group.
 // A VNet whose own properties.cross_subscription is true and whose
-// provider.tenant matches this document's own tenant
-// (metadata.scope.accounts) groups with its siblings under one
-// subscription-style container instead, titled by the raw subscription
-// ID, the producer has no friendly name for it. Every other ungrouped
+// tenant (provider.tenant, else the catalog's tenant for its
+// subscription) is one of this document's own tenants (r.ownTenants)
+// groups with its siblings under one subscription-style container
+// instead, titled by subscriptionTitle. Every other ungrouped
 // node packs into a plain icon grid below the containers, at
-// (x0, y0 + the containers' own height).
+// (x0, y0 + the container's own height).
 func (r *TopologyRenderer) placeUngrouped(idx *hierarchyIndex, x0, y0, wrapWidth int) (boxes []placedGroup, nodes []placedNode, w, h int) {
 	placedInRG := make(map[string]bool)
 	for _, members := range idx.rgMembers {
@@ -575,15 +673,7 @@ func (r *TopologyRenderer) placeUngrouped(idx *hierarchyIndex, x0, y0, wrapWidth
 	}
 	sameTenant := func(id string) bool {
 		t := r.tenant[id]
-		if t == "" {
-			return false
-		}
-		for _, acc := range r.scope.Accounts {
-			if acc == t {
-				return true
-			}
-		}
-		return false
+		return t != "" && r.ownTenants[t]
 	}
 
 	var vnets, subnets, rest []topology.Node
@@ -629,7 +719,7 @@ func (r *TopologyRenderer) placeUngrouped(idx *hierarchyIndex, x0, y0, wrapWidth
 	var subBoxes []placedGroup
 	for _, sid := range bucketOrder {
 		box, leftover := r.placeCrossSubscriptionBucket(*bucketOf[sid], idx, wrapWidth)
-		box.value = drawio.Attr(sid)
+		box.value = r.subscriptionTitle(sid)
 		subBoxes = append(subBoxes, box)
 		rest = append(rest, leftover...)
 	}
@@ -671,6 +761,17 @@ func (r *TopologyRenderer) placeUngrouped(idx *hierarchyIndex, x0, y0, wrapWidth
 	return packedBoxes, nodes, w, h
 }
 
+// subscriptionTitle is a cross-subscription bucket's container label:
+// the catalog's display name for subID followed by the raw identifier,
+// or the raw identifier alone when the catalog does not name it (never
+// an invented name).
+func (r *TopologyRenderer) subscriptionTitle(subID string) string {
+	if name, ok := r.catalog.subscriptionName(subID); ok {
+		return drawio.Attr(escapeHTML(name + " (" + subID + ")"))
+	}
+	return drawio.Attr(escapeHTML(subID))
+}
+
 // groupValue is the container label: the group's own name.
 func groupValue(g topology.Group) string { return drawio.Attr(g.Label) }
 
@@ -684,11 +785,11 @@ func (r *TopologyRenderer) nodeValue(n topology.Node) string {
 	return drawio.Attr(escapeHTML(n.Label) + r.extraLabel[n.ID])
 }
 
-// vmWrapperLabel is a "Virtual Machine <name>" wrapper box's own title
-// a synthetic label, not the VM resource's own name verbatim (see
-// layout.go's placeVMWrapper).
-func vmWrapperLabel(vmName string) string {
-	return drawio.Attr("Virtual Machine " + escapeHTML(vmName))
+// nicWrapperLabel is a "Virtual Machine <name>" or "Private Endpoint
+// <name>" wrapper box's own title: a synthetic label, not the owner
+// resource's own name verbatim (see layout.go's placeNICWrapper).
+func nicWrapperLabel(title, name string) string {
+	return drawio.Attr(title + " " + escapeHTML(name))
 }
 
 // --- draw.io styles --------------------------------------------------
@@ -741,23 +842,82 @@ type edgeClass struct {
 // NIC's), so the classification keys on the full (type, source type,
 // target type) triple.
 var edgeClassify = map[string]edgeClass{
-	"contains|network.subnet|network.vpc":                {label: "contains", strokeColor: "#6c8ebf", fontColor: "#526b8e", strokeWidth: "1.4", dashed: true, dashPattern: "2 4"},
-	"network|network.interface|network.subnet":           {label: "subnet attachment", strokeColor: "#6c8ebf", fontColor: "#526b8e", strokeWidth: "1.7", dashed: true, dashPattern: "3 4"},
-	"network|network.subnet|network.security.group":      {label: "NSG association", strokeColor: "#9673a6", fontColor: "#76558a", strokeWidth: "1.8", dashed: true, dashPattern: "6 4"},
-	"network|osiris.azure.bastion|network.subnet":        {label: "subnet attachment", strokeColor: "#666666", fontColor: "#444444", strokeWidth: "1.6"},
-	"network|osiris.azure.bastion|osiris.azure.publicip": {label: "public IP association", strokeColor: "#666666", fontColor: "#444444", strokeWidth: "1.6"},
-	"network|network.loadbalancer|osiris.azure.publicip": {label: "frontend IP", strokeColor: "#FF0000", fontColor: "#FF0000", strokeWidth: "1.7"},
+	"contains|network.vpc|network.subnet":                                   containsClass,
+	"contains|network.subnet|network.vpc":                                   containsClass, // OSIRIS JSON Producer versions before 0.6.0 emitted the inverted direction
+	"network|network.interface|network.subnet":                              {label: "subnet attachment", strokeColor: "#6c8ebf", fontColor: "#526b8e", strokeWidth: "1.7", dashed: true, dashPattern: "3 4"},
+	"network|network.subnet|network.security.group":                         nsgAssociationClass, // OSIRIS JSON Producer versions before 0.6.0
+	"network|osiris.azure.bastion|network.subnet":                           serviceSubnetClass,
+	"network|network.gateway|network.subnet":                                serviceSubnetClass,
+	"network|osiris.azure.routeserver|network.subnet":                       serviceSubnetClass,
+	"network|osiris.azure.bastion|osiris.azure.publicip":                    publicIPClass,
+	"network|network.gateway|osiris.azure.publicip":                         publicIPClass,
+	"network|osiris.azure.routeserver|osiris.azure.publicip":                publicIPClass,
+	"network|network.loadbalancer|osiris.azure.publicip":                    {label: "frontend IP", strokeColor: "#FF0000", fontColor: "#FF0000", strokeWidth: "1.7"},
+	"network|network.loadbalancer|network.interface":                        {label: "LB backend", strokeColor: "#b85450", fontColor: "#b85450", strokeWidth: "1.4"},
+	"network|network.gateway|osiris.azure.expressroute":                     {label: "ExpressRoute circuit", strokeColor: "#0078D4", fontColor: "#005A9E", strokeWidth: "2.5"},
+	"network|osiris.azure.expressroute|network.gateway":                     {label: "ExpressRoute circuit", strokeColor: "#0078D4", fontColor: "#005A9E", strokeWidth: "2.5"},
+	"osiris.azure.nsg.association|network.subnet|network.security.group":    nsgAssociationClass,
+	"osiris.azure.nsg.association|network.interface|network.security.group": nsgAssociationClass,
+}
+
+// Shared relationship classes. A configuration association (a route
+// table, ASG, NAT gateway or identity bound to a resource, or an
+// ExpressRoute connection resource naming its endpoints) is drawn as a
+// thin dotted grey line: it records that one resource references
+// another, never a packet path. Routing intent (a route's resolved next
+// hop) is a dashed amber line, control plane (BGP) a dashed blue one;
+// neither asserts that traffic actually flows.
+var (
+	containsClass       = edgeClass{label: "contains", strokeColor: "#6c8ebf", fontColor: "#526b8e", strokeWidth: "1.4", dashed: true, dashPattern: "2 4"}
+	nsgAssociationClass = edgeClass{label: "NSG association", strokeColor: "#9673a6", fontColor: "#76558a", strokeWidth: "1.8", dashed: true, dashPattern: "6 4"}
+	serviceSubnetClass  = edgeClass{label: "subnet attachment", strokeColor: "#666666", fontColor: "#444444", strokeWidth: "1.6"}
+	publicIPClass       = edgeClass{label: "public IP association", strokeColor: "#666666", fontColor: "#444444", strokeWidth: "1.6"}
+)
+
+func configAssociation(label string) edgeClass {
+	return edgeClass{label: label, strokeColor: "#7F7F7F", fontColor: "#595959", strokeWidth: "1.2", dashed: true, dashPattern: "1 3"}
 }
 
 // edgeTypeClassify maps a bare connection type (no source/target type
 // qualifier) to its confirmed style: unlike edgeClassify's triple-keyed
-// entries above, network.bgp and network.peering are specific enough
-// connection types on their own that no source/target-type pair changes
-// what they mean. Checked after edgeClassify's own triple-keyed lookup,
-// before the generic fallback.
+// entries above, these connection types are specific enough on their
+// own that no source/target-type pair changes what they mean. Checked
+// after edgeClassify's own triple-keyed lookup, before the generic
+// fallback.
 var edgeTypeClassify = map[string]edgeClass{
 	"network.bgp":     {label: "network.bgp", strokeColor: "#3333FF", fontColor: "#666666", strokeWidth: "2", dashed: true},
 	"network.peering": {label: "network.peering", strokeColor: "#FF3399", fontColor: "#666666", strokeWidth: "2", dashed: true},
+
+	"osiris.azure.route.nexthop": {label: "UDR next hop", strokeColor: "#D79B00", fontColor: "#9C6500", strokeWidth: "1.5", dashed: true, dashPattern: "8 4"},
+
+	"osiris.azure.expressroute.connection.endpoint": configAssociation("connection endpoint"),
+	"osiris.azure.routetable.association":           configAssociation("route table association"),
+	"osiris.azure.nsg.association":                  nsgAssociationClass,
+	"osiris.azure.asg.association":                  configAssociation("ASG association"),
+	"osiris.azure.natgateway.association":           configAssociation("NAT gateway association"),
+	"osiris.azure.identity.assignment":              configAssociation("identity assignment"),
+}
+
+// connectionDetail returns the extra label text a connection's own
+// "properties" contributes after its class label, or "" for none: an
+// ExpressRoute connection endpoint's role ("circuit" or "gateway") and
+// a route next hop's resolved next-hop addresses. Values are shown
+// exactly as the document asserts them; an absent property adds
+// nothing.
+func connectionDetail(connType string, raw json.RawMessage) string {
+	props := decodeAzureProperties(raw)
+	switch connType {
+	case "osiris.azure.expressroute.connection.endpoint":
+		if v, ok := azurePropertyString(props, "endpoint_role"); ok {
+			return v
+		}
+	case "osiris.azure.route.nexthop":
+		var ips []string
+		if rawIPs, ok := props["next_hop_ips"]; ok && json.Unmarshal(rawIPs, &ips) == nil && len(ips) > 0 {
+			return strings.Join(ips, ", ")
+		}
+	}
+	return ""
 }
 
 // arrowsForDirection returns the draw.io startArrow/endArrow value for
@@ -798,6 +958,10 @@ func (r *TopologyRenderer) edgeStyleAndLabel(e topology.Edge) (style, label stri
 	if !ok {
 		c = edgeClass{label: e.Type, strokeColor: "#999999", fontColor: "#666666", strokeWidth: "1"}
 	}
+	label = c.label
+	if detail := r.edgeLabel[e.ID]; detail != "" {
+		label += " " + detail
+	}
 	startArrow, endArrow := arrowsForDirection(e.Direction)
 	style = fmt.Sprintf(
 		"rounded=0;html=1;endArrow=%s;startArrow=%s;strokeColor=%s;strokeWidth=%s;fontSize=8;fontColor=%s;labelBackgroundColor=#ffffff;",
@@ -808,7 +972,7 @@ func (r *TopologyRenderer) edgeStyleAndLabel(e topology.Edge) (style, label stri
 			style += "dashPattern=" + c.dashPattern + ";"
 		}
 	}
-	return style, c.label
+	return style, escapeHTML(label)
 }
 
 // --- xml printer -----------------------------------------------------
@@ -828,10 +992,10 @@ func (p *xmlPrinter) cell(id, parent, style, value, geometry string) {
 	p.raw("        </mxCell>\n")
 }
 
-func (p *xmlPrinter) edge(id, source, target, style, label string) {
+func (p *xmlPrinter) edge(id, parent, source, target, style, label string) {
 	p.raw(fmt.Sprintf(
-		`        <mxCell id="%s" value="%s" style="%s" edge="1" parent="1" source="%s" target="%s">`+"\n",
-		drawio.Attr(id), label, style, drawio.Attr(source), drawio.Attr(target),
+		`        <mxCell id="%s" value="%s" style="%s" edge="1" parent="%s" source="%s" target="%s">`+"\n",
+		drawio.Attr(id), label, style, drawio.Attr(parent), drawio.Attr(source), drawio.Attr(target),
 	))
 	p.raw(`          <mxGeometry relative="1" as="geometry" />` + "\n")
 	p.raw("        </mxCell>\n")
