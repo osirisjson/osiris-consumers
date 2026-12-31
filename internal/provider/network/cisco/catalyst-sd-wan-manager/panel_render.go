@@ -313,7 +313,7 @@ func (r *TopologyRenderer) Render(ctx context.Context, w io.Writer) error {
 	cw := render.NewCheckedWriter(w)
 	p := &sdwanPrinter{w: cw}
 
-	p.raw(`<mxfile host="osirisjson-consumer docs.osirisjson.org/osiris-consumers/getting-started">` + "\n")
+	p.raw(`<mxfile host="osirisjson-consumer https://osirisjson.org/docs/consumers/getting-started/">` + "\n")
 	for i, router := range r.routers {
 		if err := ctx.Err(); err != nil {
 			return err

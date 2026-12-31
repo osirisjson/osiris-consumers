@@ -4,7 +4,7 @@
 [![Go Reference](https://img.shields.io/badge/Go-Reference-142C49?style=flat-square&labelColor=23355F&logo=go&logoColor=white)](https://pkg.go.dev/go.osirisjson.org/consumers)
 [![GitHub Release](https://img.shields.io/github/v/release/osirisjson/osiris-consumers?style=flat-square&color=142C49&labelColor=23355F)](https://github.com/osirisjson/osiris-consumers/releases/latest)
 [![GitHub Downloads](https://img.shields.io/github/downloads/osirisjson/osiris-consumers/total?style=flat-square&color=142C49&labelColor=23355F)](https://github.com/osirisjson/osiris-consumers/releases)
-[![Docs](https://img.shields.io/badge/Docs_OSIRIS_JSON-142C49?style=flat-square&labelColor=23355F&logo=readthedocs&logoColor=white)](https://docs.osirisjson.org/osiris-consumers/getting-started/)
+[![Docs](https://img.shields.io/badge/Docs_OSIRIS_JSON-142C49?style=flat-square&labelColor=23355F&logo=readthedocs&logoColor=white)](https://osirisjson.org/docs/consumers/getting-started/)
 [![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=osirisjson_osiris-consumers&metric=security_rating)](https://sonarcloud.io/component_measures?metric=security_rating&id=osirisjson_osiris-consumers)
 
 The OSIRIS JSON Consumer reads the snapshot of the [OSIRIS JSON Producers](https://github.com/osirisjson/osiris-producers)
@@ -107,7 +107,7 @@ flowchart TD
 
 ## Installation and getting started
 
-See the [OSIRIS JSON Consumers getting-started guide](https://docs.osirisjson.org/osiris-consumers/getting-started/)
+See the [OSIRIS JSON Consumers getting-started guide](https://osirisjson.org/docs/consumers/getting-started/)
 for the project overview, installation guide and other informations.
 
 ## Documentation and contributing

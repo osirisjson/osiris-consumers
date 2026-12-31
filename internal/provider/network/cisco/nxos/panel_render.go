@@ -113,7 +113,7 @@ func (r *TopologyRenderer) renderPanelPages(ctx context.Context, w io.Writer, se
 	frontAnchor := anchorFunc(set.front, set.frontKey)
 	frontIcon := r.renderArtwork(set.front, set.frontKey, set.labelPrefix)
 
-	p.raw(`<mxfile host="osirisjson-consumer docs.osirisjson.org/osiris-consumers/getting-started">` + "\n")
+	p.raw(`<mxfile host="osirisjson-consumer https://osirisjson.org/docs/consumers/getting-started/">` + "\n")
 
 	if err := r.renderPanelDiagram(ctx, p, panelDiagramID, "FrontPhysical", frontIcon, frontAnchor); err != nil {
 		return err

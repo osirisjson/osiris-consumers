@@ -416,7 +416,7 @@ func sectionPeers(p *nxosMDPrinter, m ReportModel, _ time.Time) {
 
 // ciscoNXOSDocsURL is this OSIRIS JSON Producer's own OSIRIS JSON
 // documentation page.
-const ciscoNXOSDocsURL = "https://docs.osirisjson.org/osiris-producers/network/cisco"
+const ciscoNXOSDocsURL = "https://osirisjson.org/docs/producers/network/cisco/"
 
 // sectionOutOfScope explains what this curated report does not show,
 // and why.
