@@ -9,6 +9,18 @@ Line width follows [RFC 7994](https://datatracker.ietf.org/doc/html/rfc7994#sect
 
 A single git tag covers the whole Go module.
 
+## [0.1.1] - 2026-12-31
+
+### Changed
+
+- `INSTALL.md` describes every way to install and update: Homebrew,
+  WinGet, Scoop, `.deb`, `.rpm`, release archives and Go.
+
+### Fixed
+
+- `osirisjson-consumer version` reports the release version, not `dev`,
+  when the command was installed with `go install ...@VERSION`.
+
 ## [0.1.0] - 2026-12-31
 
 First release: `osirisjson-consumer` turns a valid OSIRIS JSON 1.x
@@ -82,4 +94,5 @@ report, topology and `.xlsx` workbook:
 - The PDF for Cisco and HPE Aruba Central uses the general report, not
   the provider's own, custom PDFs will follow in later releases.
 
+[0.1.1]: https://github.com/osirisjson/osiris-consumers/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/osirisjson/osiris-consumers/releases/tag/v0.1.0
