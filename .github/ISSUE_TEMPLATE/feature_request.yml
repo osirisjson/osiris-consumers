@@ -2,6 +2,7 @@ name: Feature request
 description: Propose a change or a new capability for OSIRIS JSON Consumers.
 title: "feat: <short summary>"
 labels: ["enhancement", "triage"]
+assignees: []
 body:
   - type: markdown
     attributes:

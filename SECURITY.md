@@ -68,9 +68,9 @@ Coordinated (responsible) disclosure:
 
 ## Threat model
 
-Consumers reads a single OSIRIS JSON document from a file or stdin and
-writes one artifact. It makes no network calls and no vendor API calls.
-The security-relevant surface is:
+OSIRIS JSON Consumers reads a single OSIRIS JSON document from a file or
+stdin and writes one artifact. It makes no network calls and no vendor
+API calls. The security-relevant surface is:
 
 - **Untrusted input.** Every OSIRIS JSON input document is treated as
   sensitive and every string in it as untrusted. The document can carry
@@ -88,17 +88,15 @@ The security-relevant surface is:
   persisted outside the requested output by default. No raw document
   value is logged. Credential-like diagnostics never echo the candidate
   value.
-- **Validation provenance.** No capability runs without a canonical
-  validation receipt for the exact input bytes.
+- **Validation.** No capability runs unless the OSIRIS JSON SDK reports
+  that the exact input bytes conform.
 
 ## Contributor practices
 
 - Never commit credentials, tokens, or certificates. Test fixtures use
   only the synthetic ranges documented for this project.
-- Keep dependencies minimal. The core is standard-library first; a
-  non-stdlib dependency is only justified at the validation boundary
-  and only when approved and recorded as an ADR. Pin versions in
-  `go.mod` and review `go.sum` changes.
+- Keep dependencies minimal. The core is standard-library first.
+  Pin versions in `go.mod` and review `go.sum` changes.
 - Run `go vet ./...`, `go test ./...`, and `go test -race ./...` before
   opening a PR. CI additionally runs `govulncheck` and a
   repository-hygiene scan.

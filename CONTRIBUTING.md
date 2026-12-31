@@ -1,10 +1,10 @@
 # Contributing to OSIRIS JSON Consumers
 
 Contributions of any size are welcome: bug reports, focused fixes,
-tests, documentation, and reviews. This repository is the consumer side
-of the OSIRIS JSON ecosystem: it reads a canonically validated OSIRIS
-JSON 1.x document and produces vendor-neutral output. The specification
-and schema live in the authoritative OSIRIS JSON repository
+tests, documentation, and reviews. This repository is the consuming side
+of the OSIRIS JSON ecosystem: it validates and reads an OSIRIS JSON 1.x
+document and produces vendor-neutral output. The specification and
+schema live in the authoritative OSIRIS JSON repository
 (https://github.com/osirisjson/osiris); spec and schema changes belong
 there, not here.
 
@@ -88,15 +88,15 @@ golden determinism.
   `fmt.Errorf("context: %w", err)`.
 - Below the CLI boundary: no `os.Exit`, no `log.*`, no `fmt.Print*` for
   diagnostics, no stderr writes.
-- Standard library first. Do not add a dependency without maintainer
-  approval; the only place one may be justified is the
-  canonical-validation boundary.
+- Standard library first. The only other dependency is the OSIRIS JSON
+  SDK, which does all validation; do not add another without maintainer
+  approval.
 
 ## Tests and fixtures
 
 - Test files sit beside the code (`_test.go`). Table-driven tests are
   preferred. Fixtures are organized by contract under `testdata/`
-  (`valid/`, `adversarial/`, `producer/`, `rendering/`, `golden/`); see
+  (`valid/`, `adversarial/`, `osiris/`, `rendering/`, `golden/`); see
   `testdata/README.md` for what each bucket means and where a new
   fixture belongs.
 - Never commit real infrastructure data. Fixtures use documentation and

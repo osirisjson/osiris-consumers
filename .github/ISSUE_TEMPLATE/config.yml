@@ -7,7 +7,7 @@ contact_links:
       osirisjson/osiris repository, not here.
   - name: Documentation
     url: https://docs.osirisjson.org/osiris-consumers/getting-started/
-    about: Read the consumer usage guides before opening an issue.
+    about: Read the OSIRIS JSON Consumer usage guides before opening an issue.
   - name: Report a security vulnerability
     url: https://github.com/osirisjson/osiris-consumers/blob/main/SECURITY.md
     about: >-

@@ -1,15 +1,17 @@
 # The OSIRIS JSON Consumers
 
-[![GitHub License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/osirisjson/osiris-consumers/blob/main/LICENSE)
-[![Go Reference](https://pkg.go.dev/badge/go.osirisjson.org/consumers.svg)](https://pkg.go.dev/go.osirisjson.org/consumers)
-[![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=osirisjson_osiris-consumers&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=osirisjson_osiris-consumers)
-[![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=osirisjson_osiris-consumers&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=osirisjson_osiris-consumers)
+[![GitHub License](https://img.shields.io/github/license/osirisjson/osiris-consumers?style=flat-square&color=142C49&labelColor=23355F)](https://github.com/osirisjson/osiris-consumers/blob/main/LICENSE)
+[![Go Reference](https://img.shields.io/badge/Go-Reference-142C49?style=flat-square&labelColor=23355F&logo=go&logoColor=white)](https://pkg.go.dev/go.osirisjson.org/producers)
+[![GitHub Release](https://img.shields.io/github/v/release/osirisjson/osiris-consumers?style=flat-square&color=142C49&labelColor=23355F)](https://github.com/osirisjson/osiris-consumers/releases/latest)
+[![GitHub Downloads](https://img.shields.io/github/downloads/osirisjson/osiris-consumers/total?style=flat-square&color=142C49&labelColor=23355F)](https://github.com/osirisjson/osiris-consumers/releases)
+[![Docs](https://img.shields.io/badge/Docs_OSIRIS_JSON-142C49?style=flat-square&labelColor=23355F&logo=readthedocs&logoColor=white)](https://docs.osirisjson.org/osiris-consumers/getting-started/)
+[![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=osirisjson_osiris-consumers&metric=security_rating)](https://sonarcloud.io/component_measures?metric=security_rating&id=osirisjson_osiris-consumers)
 
-
-Turn [OSIRIS JSON](https://github.com/osirisjson/osiris) portable
-infrastructure snapshots into documentation, inventory reports, and
-editable [draw.io](https://www.drawio.com/) diagrams without AI or any
-license or vendor-specific applications.
+The OSIRIS JSON Consumer reads the snapshot of the [OSIRIS JSON Producers](https://github.com/osirisjson/osiris-producers)
+and generates infrastructure reports and editable topology diagrams
+generating also structured context for your AI applications.
+Once you have the OSIRIS JSON snapshot file, you can work offline
+without reconnecting to the original platform.
 
 [OSIRIS JSON](https://github.com/osirisjson/osiris) is an Open
 Specification for Infrastructure Resource Interchange Schema.
@@ -17,19 +19,14 @@ It defines a vendor-neutral JSON Schema format for describing
 infrastructure resources, their properties, provider provenance, groups
 and topology relationships across heterogeneous IT and OT environments.
 
-[OSIRIS JSON Producers](https://github.com/osirisjson/osiris-producers)
-discover infrastructure from vendor platforms or devices and generate
-portable, point-in-time OSIRIS JSON documents. **OSIRIS JSON Consumers**
-(this repository) read those documents and turn them into useful,
-human-readable and editable outputs.
-
 ## What OSIRIS JSON Consumers generate
 
-1. **Infrastructure documentation and inventory:** Markdown and PDF
-   reports covering resources, connections, groups, and provider
-   attribution. Unknown resource and relationship types are handled
-   generically rather than silently discarded. When report tables exceed
-   50 rows, a companion XLSX workbook is automatically generated.
+1. **Infrastructure documentation and inventory:** Markdown for AI
+   structured context and PDF reports covering resources, connections,
+   groups, and provider attribution.
+   Unknown resource and relationship types are handled generically
+   rather than silently discarded. Large reports generate a companion
+   XLSX workbook.
 2. **Editable infrastructure topology:** draw.io diagrams built from the
    document's explicit resources and connections, with generic fallback
    nodes for unrecognized types. The source document remains the
@@ -37,24 +34,10 @@ human-readable and editable outputs.
 
 These outputs are based on the OSIRIS JSON snapshot document.
 OSIRIS JSON Consumers once installed works completely offline and never
-require anything else to generate them.
-In accordance with the OSIRIS JSON specification, Consumers MUST perform
-structural validation (or equivalent checks) before processing documents
-and handle unrecognized types without silently dropping resources.
-
-### Examples
-
-#### A Cisco Nexus 9000  draw.io topology
-
-![OSIRIS JSON for Cisco NX-OS](.github/media/osirisjson-cisco-nxos-drawio.png)
-
-*Example of a [draw.io](https://www.drawio.com/) topology auto-generated from an OSIRIS JSON snapshot of a Cisco Nexus 9000 device.*
-
-#### A Microsoft Azure draw.io topology
-
-![OSIRIS JSON for Microsoft Azure](.github/media/osirisjson-microsoft-azure.png)
-
-*Example of a [draw.io](https://www.drawio.com/) topology auto-generated from an OSIRIS JSON snapshot of a Microsoft Azure Subscription.*
+require anything else to generate the reports.
+Every document is validated by the built-in [OSIRIS JSON SDK](https://github.com/osirisjson/osiris-sdk)
+before it is processed, and unrecognized types are handled without
+silently dropping resources.
 
 ### Architecture workflow
 
@@ -74,8 +57,8 @@ flowchart TD
         J["OSIRIS JSON Document<br/>Portable point-in-time infrastructure snapshot"]
     end
 
-    subgraph VA ["The OSIRIS JSON Toolbox"]
-        V["Validation toolbox<br/>Three-level validation"]
+    subgraph VA ["The OSIRIS JSON SDK"]
+        V["Three-level validation"]
     end
 
     subgraph OC ["The OSIRIS JSON Consumers (This Repository)"]
@@ -101,6 +84,7 @@ flowchart TD
 
     P -->|"Generates"| J
     J -. "Can be validated by" .-> V
+    C -->|"Validates with"| V
     J -->|"Consumed by"| C
 
     C -->|"Generates"| AD
@@ -128,12 +112,9 @@ for the project overview, installation guide and other informations.
 
 ## Documentation and contributing
 
-Contributions are welcome. Please read [`CONTRIBUTING.md`](CONTRIBUTING.md)
-and the [community contribution guidelines](https://docs.osirisjson.org/community/contributing/)
-before opening a pull request.
-
-Contributions target the `dev` branch as small, reviewable increments.
-The `main` branch will contains only tagged releases.
+Our [contribution guide](CONTRIBUTING.md) walks you through a first
+change. You can also [report a specific problem](https://github.com/osirisjson/osiris-consumers/issues),
+[meet the maintainer](MAINTAINERS.md) or read our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
