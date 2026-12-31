@@ -123,7 +123,7 @@ func pitchEnforcedPositions(idealX []int, pitch int) []int {
 	return out
 }
 
-// distributeEvenly spaces n items' own left edges starting at start,
+// distributeEvenly spaces n item's own left edges starting at start,
 // using the largest pitch that keeps the whole row within width
 // (falling back to minPitch, and overflowing width only if even that
 // does not fit, the caller is then past what this panel width can

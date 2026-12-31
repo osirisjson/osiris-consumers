@@ -5,7 +5,7 @@
 // physical.ethernet edge label shows alongside the transceiver. Kept
 // separate from report_model.go's own portProperties reader: that one
 // builds the Markdown/xlsx port table, this one builds the panel
-// pages status markers and edge labels, but both read the same
+// pages cage colors and edge labels, but both read the same
 // network.switch.port resources and the same json shape, so the
 // portProperties type itself is shared (defined in report_model.go).
 package nxos
@@ -31,7 +31,7 @@ type panelPort struct {
 }
 
 // buildPanelPorts reads every network.switch.port resource under
-// ProviderName once, sorted by ID for deterministic marker placement.
+// ProviderName once, sorted by ID for deterministic cage coloring.
 func buildPanelPorts(g *graph.Graph) []panelPort {
 	var out []panelPort
 	for _, id := range sortedByType(g, "network.switch.port") {
@@ -65,25 +65,28 @@ func panelPortsByName(ports []panelPort) map[string]panelPort {
 	return out
 }
 
-// portMarkerStyleForStatus returns the confirmed-panel marker color for
-// a network.switch.port resource's own Status: green for "active", red
-// for "inactive", and the neutral portMarkerStyle (see panel_render.go)
-// for anything else, an empty or unrecognized status is left neutral
-// rather than guessed either way (evidence-state language:
-// observed active, observed inactive, or unknown, never a fabricated
-// default).
-func portMarkerStyleForStatus(status string) string {
+// cageFillForStatus returns the confirmed-panel cage color for a
+// network.switch.port resource's own Status: green for "active", red
+// for "inactive", and orange for anything else, an empty or
+// unrecognized status is marked as unknown rather than guessed either
+// way (evidence-state language: observed active, observed inactive, or
+// unknown, never a fabricated default). A cage with no port resource
+// at all keeps the artwork's own color.
+func cageFillForStatus(status string) string {
 	switch status {
 	case "active":
-		return portMarkerActiveStyle
+		return cageFillActive
 	case "inactive":
-		return portMarkerInactiveStyle
+		return cageFillInactive
 	default:
-		return portMarkerStyle
+		return cageFillUnknown
 	}
 }
 
+// Cage fills by port status: green for active, red for inactive, and
+// amber for any other or absent status.
 const (
-	portMarkerActiveStyle   = "ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;"
-	portMarkerInactiveStyle = "ellipse;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;strokeWidth=2;"
+	cageFillActive   = "#225500"
+	cageFillInactive = "#800000"
+	cageFillUnknown  = "#554400"
 )

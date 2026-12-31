@@ -30,13 +30,12 @@ func TestIconsDecodeToWellFormedSVG(t *testing.T) {
 		icon Icon
 		raw  []byte
 	}{
-		{"RJ45Port", RJ45Port, rj45PortSVG},
-		{"SFPPort", SFPPort, sfpPortSVG},
-		{"QSFPPort", QSFPPort, qsfpPortSVG},
+		{"RJ45Port", RJ45Port, singleRJ45UpSVG},
+		{"SFPPort", SFPPort, singleSFPUpSVG},
+		{"QSFPPort", QSFPPort, singleQSFPUpSVG},
 		{"USBVerticalPort", USBVerticalPort, usbVerticalPortSVG},
 		{"Fan", Fan, fanSVG},
 		{"PSU", PSU, psuSVG},
-		{"PortNumbers", PortNumbers, portNumbersSVG},
 		{"SwitchBody1U", SwitchBody1U, switchBody1USVG},
 		{"SwitchBody2U", SwitchBody2U, switchBody2USVG},
 		{"SwitchBody4U", SwitchBody4U, switchBody4USVG},
@@ -98,7 +97,7 @@ func TestIconGeometryIsPositive(t *testing.T) {
 	icons := map[string]Icon{
 		"RJ45Port": RJ45Port, "SFPPort": SFPPort, "QSFPPort": QSFPPort,
 		"USBVerticalPort": USBVerticalPort, "Fan": Fan, "PSU": PSU,
-		"PortNumbers": PortNumbers, "SwitchBody1U": SwitchBody1U,
+		"SwitchBody1U": SwitchBody1U,
 		"SwitchBody2U": SwitchBody2U, "SwitchBody4U": SwitchBody4U,
 	}
 	for name, icon := range icons {

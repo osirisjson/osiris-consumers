@@ -9,7 +9,6 @@ package nxos
 
 import (
 	"encoding/json"
-	"sort"
 	"strings"
 
 	"go.osirisjson.org/consumers/internal/document"
@@ -17,9 +16,10 @@ import (
 )
 
 // panelTransceiver is the "source_transceiver" object a physical.ethernet
-// connection's own properties may carry, this switch's own transceiver
-// in that link, never the remote end's (no confirmed OSIRIS JSON field
-// for that exists yet in the NX-OS producer, so none is read here).
+// connection's own properties may carry, this switch's own transceiver in
+// that link, never the remote end's (no confirmed OSIRIS JSON field for
+// that exists yet in the OSIRIS JSON Producer for Cisco NX-OS, so none is
+// read here).
 type panelTransceiver struct {
 	Model      string `json:"model"`
 	PartNumber string `json:"part_number"`
@@ -52,14 +52,7 @@ type panelNeighbour struct {
 // plus its local port's own properties (ports indexes buildPanelPorts's
 // own result by name).
 func buildPanelNeighbours(g *graph.Graph, ports map[string]panelPort) []panelNeighbour {
-	var ids []string
-	for _, id := range g.ResourceIDs {
-		r := g.Resources[id]
-		if r != nil && isExternallyDiscovered(r.Provider.Name) {
-			ids = append(ids, id)
-		}
-	}
-	sort.Strings(ids)
+	ids, _ := externalIDs(g)
 
 	out := make([]panelNeighbour, 0, len(ids))
 	for _, id := range ids {
@@ -93,16 +86,17 @@ func buildPanelNeighbours(g *graph.Graph, ports map[string]panelPort) []panelNei
 
 // neighbourMarker is the substring a CDP/LLDP-discovered neighbour
 // resource's own ID always carries, right before the remote system and
-// port this switch's own producer embedded in it verbatim (e.g.
+// port this switch's own OSIRIS JSON Producer embedded in it verbatim
+// (e.g.
 // "cisco.nxos::ABC00001DE2/neighbor/MXP-SW-123.example.com/Eth1/7").
 const neighbourMarker = "/neighbor/"
 
 // neighbourNativeLabel returns the exact substring of id after its own
 // "/neighbor/" marker, the remote system and port precisely as this
-// switch's own producer named them. Falls back to r's own Name, then id
-// when the marker is absent, a resource this switch marks externally
-// discovered but that carries no such marker in its own ID never
-// renders as an empty label.
+// switch's own OSIRIS JSON Producer named them. Falls back to r's own
+// Name, then id when the marker is absent, a resource this switch marks
+// externally discovered but that carries no such marker in its own ID
+// never renders as an empty label.
 func neighbourNativeLabel(id string, r *document.Resource) string {
 	if i := strings.LastIndex(id, neighbourMarker); i >= 0 {
 		if rest := id[i+len(neighbourMarker):]; rest != "" {

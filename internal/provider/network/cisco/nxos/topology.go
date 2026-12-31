@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"sort"
 	"strconv"
 	"time"
 
@@ -56,18 +55,11 @@ type topoNeighbour struct {
 }
 
 // buildNeighbours returns every CDP/LLDP-discovered neighbour resource
-// (nxos.isExternallyDiscovered), sorted by ID for deterministic
+// (externalIDs), sorted by ID for deterministic
 // placement.
 func buildNeighbours(g *graph.Graph) []topoNeighbour {
 	var out []topoNeighbour
-	var ids []string
-	for _, id := range g.ResourceIDs {
-		r := g.Resources[id]
-		if r != nil && isExternallyDiscovered(r.Provider.Name) {
-			ids = append(ids, id)
-		}
-	}
-	sort.Strings(ids)
+	ids, _ := externalIDs(g)
 	for _, id := range ids {
 		r := g.Resources[id]
 		var n neighbourProperties
@@ -101,6 +93,10 @@ type TopologyRenderer struct {
 	panelPorts      []panelPort
 	panelNeighbours []panelNeighbour
 	panelVLANBadges []panelVLANBadge
+
+	// product names the OSIRIS JSON Producer in the footer; empty means
+	// this package's own, "Cisco NX-OS".
+	product string
 }
 
 // switchTopoInfo is just enough of the switch resource for this page's
@@ -157,32 +153,64 @@ func (r *TopologyRenderer) contentExtent() (w, h int) {
 
 // ChooseTopologyPage returns the page size a TopologyRenderer would
 // choose for the document g indexes, the same content-fit computation
-// Render uses, exposed as a pure function of g so a caller (the
-// consumer facade) can report the choice without re-rendering. A
-// confirmed model (ConfirmedPanelForModel) renders three diagram tabs
-// (panel_render.go), each sized independently for its own content;
-// this reports the FrontPhysical tab's own size, the busiest of the
-// three and the one a reader opens first, not a size shared by every
-// tab. Anything else falls back to the page's own content-fit ISO climb.
+// Render uses, exposed as a pure function of g so a caller (the OSIRIS
+// JSON Consumers facade) can report the choice without re-rendering. A
+// switch with a panel set (panelSet: confirmed or generated) renders
+// panel diagram tabs (panel_render.go), each sized independently for
+// its own content; this reports the FrontPhysical tab's own size, the
+// busiest one and the one a reader opens first, not a size shared by
+// every tab. Anything else falls back to the page's own content-fit ISO
+// climb.
 func ChooseTopologyPage(g *graph.Graph) PageInfo {
 	ports := buildPanelPorts(g)
 	r := &TopologyRenderer{
 		switchInfo: buildSwitchTopoInfo(g), neighbours: buildNeighbours(g),
 		panelPorts: ports, panelNeighbours: buildPanelNeighbours(g, panelPortsByName(ports)),
 	}
-	if _, ok := ConfirmedPanelForModel(r.switchInfo.ChassisProductID); ok {
-		return chooseConfirmedPanelPage(r.panelNeighbours, panelPortAnchor)
+	// An artwork parse failure is not reported here: Render returns
+	// it, and this function only predicts what Render chooses.
+	return r.Page()
+}
+
+// panelSet resolves the illustration set r's panel pages draw: the
+// confirmed artwork of the switch's own chassis product ID when one
+// exists, else a generated front panel when the document lists any
+// Ethernet1/N port, else ok=false (the generic page). A set whose
+// model has no confirmed rear gets a generated rear.
+func (r *TopologyRenderer) panelSet() (set panelSet, ok bool, err error) {
+	panel, ok, err := ConfirmedPanelForModel(r.switchInfo.ChassisProductID)
+	if err != nil {
+		return panelSet{}, false, err
 	}
-	w, h := r.contentExtent()
-	return chooseNXOSPage(w, h+nxosFooterGap+nxosFooterH+nxosFooterMargin)
+	if ok {
+		set = panelSet{front: panel.Front, rear: panel.Rear, frontKey: frontCageKey}
+	} else {
+		front, ok, err := r.generatedPanel()
+		if err != nil || !ok {
+			return panelSet{}, false, err
+		}
+		set = panelSet{front: front, frontKey: frontCageKey, labelPrefix: generatedLabelPrefix}
+	}
+	if set.rear == nil {
+		if set.rear, err = r.generatedRearPanel(); err != nil {
+			return panelSet{}, false, err
+		}
+		set.rearLabelPrefix = generatedLabelPrefix
+	}
+	return set, true, nil
 }
 
 // Render writes the draw.io XML to w. A confirmed model
-// (ConfirmedPanelForModel) renders the front-panel page
+// (ConfirmedPanelForModel) or, failing that, a switch whose document
+// lists its Ethernet1/N ports (generatedPanel) renders the panel pages
 // (panel_render.go); anything else falls back to the page below.
 func (r *TopologyRenderer) Render(ctx context.Context, w io.Writer) error {
-	if panel, ok := ConfirmedPanelForModel(r.switchInfo.ChassisProductID); ok {
-		return r.renderConfirmedPanelPage(ctx, w, panel)
+	set, ok, err := r.panelSet()
+	if err != nil {
+		return fmt.Errorf("rendering Cisco NX-OS topology: %w", err)
+	}
+	if ok {
+		return r.renderPanelPages(ctx, w, set)
 	}
 
 	cw := render.NewCheckedWriter(w)
@@ -305,7 +333,7 @@ func decodeNXOSScope(raw json.RawMessage) nxosScopeFields {
 }
 
 // emitFooter writes the bottom band: the OSIRIS JSON credit on the
-// left, snapshot timestamp, scope purpose, and generator version
+// left, snapshot timestamp, scope purpose, and OSIRIS JSON Producer version
 // stacked right to left from the right margin, mirroring Cisco APIC
 // and HPE Aruba Central's own topology footers, scaled to the actual
 // chosen page width pageW so the band keeps its proportions on every
@@ -324,6 +352,10 @@ func (r *TopologyRenderer) emitFooter(p *nxosPrinter, pageW, pageH int) {
 	if r.metadata.Generator != nil {
 		genVersion = stringOrAbsent(r.metadata.Generator.Version)
 	}
+	product := r.product
+	if product == "" {
+		product = "Cisco NX-OS"
+	}
 	footerY := pageH - nxosFooterMargin - nxosFooterH
 	scale := func(ref int) int {
 		return ref * pageW / nxosFooterRefW
@@ -331,7 +363,7 @@ func (r *TopologyRenderer) emitFooter(p *nxosPrinter, pageW, pageH int) {
 	p.textCell("footer-osirisjson", footerTextStyle, drawio.Attr("<b>OSIRIS JSON</b><br>This topology was created with OSIRIS JSON. Read more on https://osirisjson.org"), scale(10), footerY, scale(450), nxosFooterH)
 	p.textCell("footer-timestamp", footerTextStyle, drawio.Attr("<div><b>Snapshot created on</b></div><div>"+ts+"</div>"), scale(679), footerY, scale(140), nxosFooterH)
 	p.textCell("footer-scope", footerTextStyle, drawio.Attr("<div><b>Snapshot scope</b></div><div>"+purpose+"</div>"), scale(839), footerY, scale(130), nxosFooterH)
-	p.textCell("footer-generator", footerTextStyle, drawio.Attr("<div><b>OSIRIS JSON for Cisco NX-OS</b></div><div>"+genVersion+"</div>"), scale(989), footerY, scale(170), nxosFooterH)
+	p.textCell("footer-generator", footerTextStyle, drawio.Attr("<div><b>OSIRIS JSON for "+product+"</b></div><div>"+genVersion+"</div>"), scale(989), footerY, scale(170), nxosFooterH)
 }
 
 const footerTextStyle = "text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;verticalAlign=middle;rounded=0;align=left;"
