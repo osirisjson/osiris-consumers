@@ -12,12 +12,22 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"go.osirisjson.org/consumers/consumer"
 )
+
+// checkPrivate fails unless the file is readable and writable by its
+// owner only. Windows has no such mode bits, so it is not checked there.
+func checkPrivate(t *testing.T, name string, fi fs.FileInfo) {
+	t.Helper()
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+		t.Errorf("%s mode = %v, want 0600", name, fi.Mode().Perm())
+	}
+}
 
 func TestReportAllWritesEveryArtifact(t *testing.T) {
 	dir := t.TempDir()
@@ -44,9 +54,7 @@ func TestReportAllWritesEveryArtifact(t *testing.T) {
 			t.Errorf("%s not written: %v", tt.name, err)
 			continue
 		}
-		if fi.Mode().Perm() != fs.FileMode(0o600) {
-			t.Errorf("%s mode = %v, want 0600", tt.name, fi.Mode().Perm())
-		}
+		checkPrivate(t, tt.name, fi)
 		b, _ := os.ReadFile(p)
 		if !bytes.HasPrefix(b, []byte(tt.prefix)) {
 			t.Errorf("%s does not start with %q", tt.name, tt.prefix)
@@ -257,9 +265,14 @@ func TestReportAllWritesOneSetPerSwitch(t *testing.T) {
 		file := "golden_audit-LAB-" + sw
 		for _, ext := range []string{".md", ".pdf", ".xlsx", ".drawio"} {
 			fi, err := os.Stat(filepath.Join(dir, file+ext))
-			if err != nil || fi.Mode().Perm() != 0o600 || fi.Size() == 0 {
+			if err != nil {
 				t.Errorf("%s%s: %v", file, ext, err)
+				continue
 			}
+			if fi.Size() == 0 {
+				t.Errorf("%s%s is empty", file, ext)
+			}
+			checkPrivate(t, file+ext, fi)
 		}
 		if !bytes.Contains(md, []byte("`"+file+"`")) {
 			t.Errorf("the fabric report does not list %s", file)

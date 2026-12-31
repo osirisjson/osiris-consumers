@@ -7,7 +7,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,9 +50,7 @@ func TestTopologyToFileIsPrivateAndAtomic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("artifact not created: %v", err)
 	}
-	if fi.Mode().Perm() != fs.FileMode(0o600) {
-		t.Errorf("artifact mode = %v, want 0600", fi.Mode().Perm())
-	}
+	checkPrivate(t, dest, fi)
 	b, _ := os.ReadFile(dest)
 	if !bytes.HasPrefix(b, []byte("<mxfile ")) {
 		t.Errorf("artifact is not draw.io XML")
