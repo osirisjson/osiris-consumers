@@ -41,7 +41,6 @@ respecting the strict naming convention below:
 ```text
 assets/drawio/<family>/<model>/osiris-json-cisco-<model>-front.svg
 assets/drawio/<family>/<model>/osiris-json-cisco-<model>-rear.svg
-assets/drawio/<family>.xml (generated library for draw.io)
 ```
 
 The rear SVG is optional: a model with a front SVG only (such as the
@@ -89,16 +88,13 @@ switches or their components.
    Every cage needs a plain `id` (letters, digits, `-`, `_`). The
    anchor tests in `panel_render_test.go` check that every port
    resolves and that the physical layout is right.
-7. **Regenerate the draw.io Library:** Run
-   `go generate ./internal/provider/network/cisco/nxos` and review the
-   diff. It rewrites `assets/drawio/<family>.xml`, a draw.io shape
-   library (File > Open Library) with every model's front and rear
-   illustration and one connection point on each port cage, so a
-   diagram drawn by hand snaps edges onto the same port centers the
-   generated topology uses. Never edit the library by hand:
-   `TestDrawioLibrariesUpToDate` fails whenever it no longer matches
-   its SVGs.
-
+7. **Check the draw.io Library:** Run
+   `go run ./internal/tools/drawiolibrary` and open the result from
+   `dist/drawio/` in draw.io (File > Open Library). It holds every
+   illustration in this directory with one connection point on each port
+   cage, so a diagram drawn by hand snaps edges onto the same port
+   centers the generated topology uses. Do not commit it: every pull
+   request that changes the artwork builds it again.
 
 ## Metadata
 

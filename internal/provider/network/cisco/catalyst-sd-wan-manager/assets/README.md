@@ -40,7 +40,6 @@ respecting the strict naming convention below:
 ```text
 assets/drawio/<family>/cisco-catalyst-<model>-front.svg
 assets/drawio/<family>/cisco-catalyst-<model>-rear.svg
-assets/drawio/<family>.xml (generated library for draw.io)
 ```
 
 - `<family>` is the product family directory name (e.g. `catalyst-8200`)
