@@ -1,13 +1,13 @@
 // This file colors the confirmed-panel port markers by a
 // network.router.port resource's own resource-level Status. Unlike
-// Cisco NX-OS's own binary active/inactive marker (that producer's
-// real fixtures never carried a meaningfully different third state),
-// this producer's own real data carries "degraded" as a genuinely
-// distinct, common state (a port that is administratively down or
-// otherwise not passing traffic, distinct from a fully inactive one),
-// so it gets its own color rather than folding into the neutral
-// fallback.
-package vmanage
+// Cisco NX-OS's own binary active/inactive marker (that OSIRIS JSON
+// Producer's real fixtures never carried a meaningfully different third
+// state), this OSIRIS JSON Producer's own real data carries "degraded"
+// as a genuinely distinct, common state (a port that is
+// administratively down or otherwise not passing traffic, distinct from
+// a fully inactive one), so it gets its own color rather than folding
+// into the neutral fallback.
+package catalystsdwanmanager
 
 // portMarkerStyleForStatus returns the confirmed-panel marker color for
 // a network.router.port resource's own Status: green for "active",

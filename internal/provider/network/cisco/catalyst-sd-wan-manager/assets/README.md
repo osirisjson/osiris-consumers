@@ -2,7 +2,7 @@
 
 This directory holds the hand-drawn front (and, once drawn, rear)
 chassis illustrations `panel.go`'s `confirmedPanels` map resolves a
-Cisco vManage router's own `properties.model` string to. They back the
+Cisco Catalyst SD-WAN Manager router's own `properties.model` string to. They back the
 confirmed-panel draw.io topology for the one router model reviewed and
 confirmed so far; a document whose router carries an unconfirmed model
 falls back to the fully generic topology instead of a guessed or
@@ -40,6 +40,7 @@ respecting the strict naming convention below:
 ```text
 assets/drawio/<family>/cisco-catalyst-<model>-front.svg
 assets/drawio/<family>/cisco-catalyst-<model>-rear.svg
+assets/drawio/<family>.xml (generated library for draw.io)
 ```
 
 - `<family>` is the product family directory name (e.g. `catalyst-8200`)
@@ -79,13 +80,13 @@ routers or their components.
 
 ## Licensing
 
-Every illustration here is original artwork created for the OSIRIS
-JSON project, not a vendor-supplied or scraped image, and is covered by
-this repository's own root `LICENSE` (Apache-2.0) like any other source
-file, no separate license file or notice is needed for this directory.
-Each SVG's own embedded metadata (`<metadata>` / `dc:creator` /
-`dc:date`) records its own authorship and creation date for provenance,
-consistent with that license; it does not modify it.
+Every illustration here is original artwork created for the OSIRIS JSON
+project, not a vendor-supplied or scraped image, and is covered by this
+repository's own root `LICENSE` (Apache-2.0) like any other source file,
+no separate license file or notice is needed for this directory. Each
+SVG's own embedded metadata (`<metadata>` / `dc:creator` / `dc:date`)
+records its own authorship and creation date for provenance, consistent
+with that license; it does not modify it.
 
 The draw.io Cisco19 stencil style used for the generic neighbour icons
 on these pages (`shape=mxgraph.cisco19.rect`) is resolved by name from

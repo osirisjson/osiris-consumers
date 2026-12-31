@@ -1,7 +1,7 @@
-// This file maps a Cisco vManage router's own model string (see
-// panel_render.go's routerModel) to a confirmed, hand-drawn front-panel
-// device illustration, the same "fixed, confirmed lookup; an
-// unconfirmed model gets nothing rather than a guess" pattern
+// This file maps a Cisco Catalyst SD-WAN Manager router's own model
+// string (see panel_render.go's routerModel) to a confirmed, hand-drawn
+// front-panel device illustration, the same "fixed, confirmed lookup;
+// an unconfirmed model gets nothing rather than a guess" pattern
 // internal/provider/network/cisco/nxos's own panel.go uses.
 //
 // The key is the router's own "properties.model" string, exactly as
@@ -14,7 +14,7 @@
 // Rear illustration not built yet: ConfirmedPanel carries only Front
 // for now. Add Rear here once that illustration exists, following the
 // same review-then-embed process this doc comment describes for Front.
-package vmanage
+package catalystsdwanmanager
 
 import (
 	_ "embed"

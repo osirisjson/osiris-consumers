@@ -1,4 +1,4 @@
-package vmanage
+package catalystsdwanmanager
 
 import (
 	"bytes"
@@ -11,14 +11,14 @@ import (
 	"go.osirisjson.org/consumers/internal/document"
 )
 
-func TestTopologyRendererOnRealFixture(t *testing.T) {
-	g := fixture(t)
+func TestTopologyRendererOnConfirmedModel(t *testing.T) {
+	g := panelDocument(t)
 	if !ConfirmedTopologyApplies(g) {
 		t.Fatal("fixture sanity: expected ConfirmedTopologyApplies")
 	}
 
 	var buf bytes.Buffer
-	r := NewTopologyRenderer(g, document.Metadata{Timestamp: "2026-08-06T16:53:27Z"}, time.Time{})
+	r := NewTopologyRenderer(g, document.Metadata{Timestamp: "2026-11-13T12:00:00Z"}, time.Time{})
 	if err := r.Render(context.Background(), &buf); err != nil {
 		t.Fatalf("Render: %v", err)
 	}
@@ -31,9 +31,9 @@ func TestTopologyRendererOnRealFixture(t *testing.T) {
 		t.Error("output does not end with </mxfile>")
 	}
 	if got := strings.Count(out, "<diagram "); got != 1 {
-		t.Errorf("diagram tab count = %d, want 1 (this fixture has one confirmed router)", got)
+		t.Errorf("diagram tab count = %d, want 1 (one confirmed router)", got)
 	}
-	if !strings.Contains(out, `name="TEST-ROUTER01"`) {
+	if !strings.Contains(out, `name="LAB-RTR01"`) {
 		t.Error("missing the router's own name as the diagram tab name")
 	}
 	panel, ok := ConfirmedPanelForModel("vedge-C8200L-1N-4T")
@@ -64,13 +64,13 @@ func TestTopologyRendererOnRealFixture(t *testing.T) {
 	if !strings.Contains(out, "203.0.113.10") && !strings.Contains(out, "203\\.0\\.113\\.10") {
 		t.Error("expected GigabitEthernet0/0/0's own public IP to appear as a container badge")
 	}
-	if !strings.Contains(out, "mbps") || !strings.Contains(out, "mtu") || !strings.Contains(out, "vrf") {
-		t.Error("expected a port edge label to carry speed/MTU/VRF")
+	if !strings.Contains(out, "mbps") || !strings.Contains(out, "mtu") || !strings.Contains(out, "vpn 10") {
+		t.Error("expected a port edge label to carry speed/MTU/VPN")
 	}
 }
 
 func TestChooseTopologyPageMatchesRenderedPageSize(t *testing.T) {
-	g := fixture(t)
+	g := panelDocument(t)
 	page, ok := ChooseTopologyPage(g)
 	if !ok {
 		t.Fatal("ChooseTopologyPage ok = false, want true")

@@ -1,4 +1,4 @@
-package vmanage
+package catalystsdwanmanager
 
 import "testing"
 
@@ -38,7 +38,7 @@ func TestPanelPortAnchor(t *testing.T) {
 func TestPanelPortAnchorRejectsUnrecognizedPorts(t *testing.T) {
 	for _, port := range []string{
 		"GigabitEthernet0/0/4", "GigabitEthernet0/0/2.221", "Loopback0", "NVI0",
-		"Sdwan-system-intf", "Tunnel1", "vmanage-mgmt", "", "GigabitEthernet1/0/0",
+		"Sdwan-system-intf", "Tunnel1", "system", "", "GigabitEthernet1/0/0",
 	} {
 		if _, _, ok := panelPortAnchor(port); ok {
 			t.Errorf("panelPortAnchor(%q) ok = true, want false (only 0/0/0-0/0/3 are drawn on this illustration)", port)

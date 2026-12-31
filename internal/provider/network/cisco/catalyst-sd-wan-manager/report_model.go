@@ -1,12 +1,13 @@
-// This file builds the format-neutral Cisco vManage report model: the
-// document's own signature, every network.router this snapshot
-// describes (a vManage document may carry more than one, unlike Cisco
-// NX-OS's single switch), a router.port census attributed back to its
-// own owning router, and the site/room groups this fleet belongs to.
+// This file builds the format-neutral Cisco Catalyst SD-WAN Manager
+// report model: the document's own signature, every network.router and
+// SD-WAN controller this snapshot describes (a Catalyst SD-WAN Manager
+// document may carry more than one, unlike Cisco NX-OS's single switch,
+// and may carry controllers only), an interface census attributed back
+// to its own owning device, and the site groups this fleet belongs to.
 // It is read-only over the generic graph, never re-parsing the
 // document; see report_render.go for the Markdown emission and
-// vmanage.go for the Applies trigger this shares.
-package vmanage
+// catalystsdwanmanager.go for the Applies trigger this shares.
+package catalystsdwanmanager
 
 import (
 	"encoding/json"
@@ -17,32 +18,37 @@ import (
 	"go.osirisjson.org/consumers/internal/graph"
 )
 
-// ReportModel is the complete, format-neutral Cisco vManage report.
+// ReportModel is the complete, format-neutral Cisco Catalyst SD-WAN
+// Manager report.
 type ReportModel struct {
-	Signature SignatureInfo
-	Routers   []RouterInfo
-	Ports     PortSummary
-	Sites     []SiteInfo
+	Signature   SignatureInfo
+	Routers     []RouterInfo
+	Controllers []RouterInfo // every osiris.cisco.controller; same fields as a router.
+	Ports       PortSummary
+	Sites       []SiteInfo
 }
 
-// vmanageXLSXRowThreshold is the row count, per enumerable category,
+// sdwanXLSXRowThreshold is the row count, per enumerable category,
 // triggering the .xlsx companion workbook, same used by other providers
 // we set the default value to 50 raw after that the file is generated.
-const vmanageXLSXRowThreshold = 50
+const sdwanXLSXRowThreshold = 50
 
-// NeedsXLSXCompanion reports whether either enumerable category
-// (routers, ports) exceeds vmanageXLSXRowThreshold rows.
+// NeedsXLSXCompanion reports whether any enumerable category (routers,
+// controllers, ports) exceeds sdwanXLSXRowThreshold rows.
 func (m ReportModel) NeedsXLSXCompanion() bool {
-	return len(m.Routers) > vmanageXLSXRowThreshold || len(m.Ports.Rows) > vmanageXLSXRowThreshold
+	return len(m.Routers) > sdwanXLSXRowThreshold ||
+		len(m.Controllers) > sdwanXLSXRowThreshold ||
+		len(m.Ports.Rows) > sdwanXLSXRowThreshold
 }
 
 // SignatureInfo is the document's own provenance: the exact input hash
 // plus every "metadata" field the document carries. Every string is
 // "(absent)" when the document didn't carry it, never fabricated.
-// ScopeSites and ScopeClusters are carried by this producer's own
-// "metadata.scope" (the fleet's site codes and the vManage cluster
-// that manages them) beyond the generic name/description/purpose/
-// providers every producer's scope may carry.
+// ScopeSites and ScopeClusters are carried by this OSIRIS JSON
+// Producer's own "metadata.scope" (the fleet's site codes and the
+// Catalyst SD-WAN Manager cluster that manages them) beyond the generic
+// name/description/purpose/ providers every OSIRIS JSON Producer's
+// scope may carry.
 type SignatureInfo struct {
 	InputSHA256                     string
 	Timestamp                       string
@@ -102,25 +108,31 @@ func buildSignature(md document.Metadata, inputSHA string) SignatureInfo {
 	return s
 }
 
-// RouterInfo is one network.router resource, one of possibly several
-// edge routers a vManage document describes for its own site.
+// RouterInfo is one network.router or osiris.cisco.controller resource,
+// one of possibly several devices a Catalyst SD-WAN Manager document
+// describes for its own site, or (SiteRole "neighbor") references at
+// another site.
 type RouterInfo struct {
-	ID, Name, NativeID            string
-	Model, Manufacturer, Serial   string
-	ManagementIP, SoftwareVersion string
-	Status, State                 string // resource-level, literal ("active"/"degraded"/... ; "reachable"/...).
-	StateDescription              string // extensions' own human-readable elaboration on State (e.g. "All daemons up").
-	Health                        string
-	CertificateValidity           string
-	ChassisNumber                 string
-	SiteID                        string
-	UpSince, LastUpdate           string
-	ConnectedManager              []string // extensions' own "connected_manager" list, the vManage controller(s) this router reports being managed by.
-	Site                          string   // the name of the group (e.g. a physical.room) this router is a member of, never the raw numeric SiteID.
+	ID, Name, NativeID          string
+	ProviderType                string // provider.type, literal (e.g. "vsmart").
+	Model, Manufacturer, Serial string
+	SystemIP, SoftwareVersion   string
+	SiteRole                    string // "neighbor" for a device at another site, "(absent)" otherwise.
+	Status, State               string // resource-level, literal ("active"/"degraded"/... ; "reachable"/...).
+	StateDescription            string // extension's own human-readable elaboration on State (e.g. "All daemons up").
+	Health                      string
+	CertificateValidity         string
+	ChassisNumber               string
+	SiteID                      string
+	UpSince, LastUpdate         string
+	ConnectedManager            []string // extension's own "connected_manager" list, the Catalyst SD-WAN Manager controller(s) this router reports being managed by.
+	Site                        string   // the name of the group (e.g. a logical.site) this device is a member of, else its provider.site, never the raw numeric SiteID.
 }
 
-// routerProperties is the subset of a network.router resource's
-// properties this report reads.
+// routerProperties is the subset of a device resource's properties this
+// package reads. ManagementIP is read by the confirmed panel only: the
+// OSIRIS JSON Producer carries an overlay system IP as an extension
+// instead, which is not a management address.
 type routerProperties struct {
 	ManagementIP string `json:"management_ip"`
 	Manufacturer string `json:"manufacturer"`
@@ -130,7 +142,7 @@ type routerProperties struct {
 }
 
 // routerExtensions is the subset of a network.router resource's
-// "extensions.osiris.cisco.vmanage" object this report reads.
+// "extensions.osiris.cisco.catalystsdwanmanager" object this report reads.
 type routerExtensions struct {
 	CertificateValidity string   `json:"certificate_validity"`
 	ChassisNumber       string   `json:"chassis_number"`
@@ -138,45 +150,48 @@ type routerExtensions struct {
 	Health              string   `json:"health"`
 	LastUpdate          string   `json:"last_update"`
 	SiteID              string   `json:"site_id"`
+	SiteRole            string   `json:"site_role"`
 	StateDescription    string   `json:"state_description"`
+	SystemIP            string   `json:"system_ip"`
 	UpSince             string   `json:"up_since"`
 }
 
 func decodeRouterExtensions(raw json.RawMessage) routerExtensions {
 	var e struct {
-		VManage routerExtensions `json:"osiris.cisco.vmanage"`
+		Manager routerExtensions `json:"osiris.cisco.catalystsdwanmanager"`
 	}
 	if len(raw) == 0 {
-		return e.VManage
+		return e.Manager
 	}
 	_ = json.Unmarshal(raw, &e)
-	return e.VManage
+	return e.Manager
 }
 
 // siteNameFor returns the name of the first (sorted) group routerID is
-// a member of, or "(absent)" when it belongs to none, the document's
-// own human-readable site grouping (e.g. physical.room 523 on floor 12
-// "MXP-F12-R523"), never the router's own raw numeric SiteID extension
-// field, which names the same site far less legibly.
+// a member of (e.g. logical.site "BRANCH-00"), else the resource's own
+// provider.site (a device at another site is never a group member), or
+// "(absent)" when it has neither. It never returns the raw numeric
+// SiteID extension field, which names the same site far less legibly.
 func siteNameFor(g *graph.Graph, routerID string) string {
 	groups := append([]string(nil), g.MemberOfGroups[routerID]...)
-	if len(groups) == 0 {
-		return "(absent)"
-	}
 	sort.Strings(groups)
-	grp := g.Groups[groups[0]]
-	if grp == nil {
-		return "(absent)"
+	if len(groups) > 0 {
+		if grp := g.Groups[groups[0]]; grp != nil {
+			return labelOr(grp.Name, groups[0])
+		}
 	}
-	return labelOr(grp.Name, groups[0])
+	if r := g.Resources[routerID]; r != nil {
+		return stringOrAbsent(r.Provider.Site)
+	}
+	return "(absent)"
 }
 
-// buildRouters reads every network.router resource under ProviderName
-// once, sorted by ID, one RouterInfo per router never assuming
-// exactly one the way Cisco NX-OS's single-switch buildSwitch does.
-func buildRouters(g *graph.Graph) []RouterInfo {
+// buildDevices reads every resource of type typ under ProviderName
+// once, sorted by ID, one RouterInfo per device never assuming exactly
+// one the way Cisco NX-OS's single-switch buildSwitch does.
+func buildDevices(g *graph.Graph, typ string) []RouterInfo {
 	var out []RouterInfo
-	for _, id := range sortedByType(g, "network.router") {
+	for _, id := range sortedByType(g, typ) {
 		r := g.Resources[id]
 		if r.Provider.Name != ProviderName {
 			continue
@@ -186,8 +201,9 @@ func buildRouters(g *graph.Graph) []RouterInfo {
 		ext := decodeRouterExtensions(r.Extensions)
 		out = append(out, RouterInfo{
 			ID: id, Name: labelOr(r.Name, id), NativeID: stringOrAbsent(r.Provider.NativeID),
+			ProviderType: stringOrAbsent(r.Provider.Type), SiteRole: stringOrAbsent(ext.SiteRole),
 			Model: stringOrAbsent(props.Model), Manufacturer: stringOrAbsent(props.Manufacturer),
-			Serial: stringOrAbsent(props.SerialNumber), ManagementIP: stringOrAbsent(props.ManagementIP),
+			Serial: stringOrAbsent(props.SerialNumber), SystemIP: stringOrAbsent(ext.SystemIP),
 			SoftwareVersion: stringOrAbsent(props.Version),
 			Status:          stringOrAbsent(r.Status), State: stringOrAbsent(r.State),
 			StateDescription: stringOrAbsent(ext.StateDescription),
@@ -200,10 +216,10 @@ func buildRouters(g *graph.Graph) []RouterInfo {
 	return out
 }
 
-// PortSummary is the network.router.port census across every router
-// this document describes: aggregate counts for the Markdown report,
-// plus Rows every port individually, each naming its own owning
-// router for the .xlsx companion when NeedsXLSXCompanion is true.
+// PortSummary is the interface census across every device this document
+// describes (network.router.port of a router, network.interface of a
+// controller): aggregate counts for the Markdown report, plus Rows
+// every interface individually, each naming its own owning device.
 type PortSummary struct {
 	Total         int
 	ByAdminStatus []KV
@@ -211,21 +227,23 @@ type PortSummary struct {
 	Rows          []PortInfo
 }
 
-// PortInfo is one network.router.port resource. RouterName is resolved
-// from the document's own "contains" connection (source the router,
-// target the port), never inferred from naming. PublicIP and PrivateIP
-// come from "properties.ip_addresses" (a router.port may carry more
-// than one private address; joined for display, never truncated).
+// PortInfo is one network.router.port or network.interface resource.
+// DeviceName is resolved from the document's own "contains" connection
+// (source the device, target the port), never inferred from naming.
+// PublicIP and PrivateIP come from "properties.ip_addresses" (a
+// router.port may carry more than one private address; joined for
+// display, never truncated).
 type PortInfo struct {
-	RouterName            string
+	DeviceName            string
 	Name                  string
 	Status, AdminStatus   string
 	OperStatus            string
-	SpeedMbps, MTU, VRFID string
+	SpeedMbps, MTU, VPNID string
 	MACAddress            string
 	PublicIP              string
 	PrivateIP             []string
 	Color, NATType        string
+	SiteRole              string // "neighbor" for an interface at another site, "(absent)" otherwise.
 }
 
 // portProperties is the subset of a network.router.port resource's
@@ -238,7 +256,7 @@ type portProperties struct {
 	MTU           *int64          `json:"mtu"`
 	OperStatus    string          `json:"oper_status"`
 	SpeedMbps     *int64          `json:"speed_mbps"`
-	VRFID         string          `json:"vrf_id"`
+	VPNID         string          `json:"vpn_id"`
 }
 
 type portIPAddresses struct {
@@ -247,30 +265,32 @@ type portIPAddresses struct {
 }
 
 // portExtensions is the subset of a network.router.port resource's
-// "extensions.osiris.cisco.vmanage" object this report reads: the
-// SD-WAN transport color and the NAT type this producer's own vendor
-// extension namespace carries, never a generic OSIRIS JSON field.
+// "extensions.osiris.cisco.catalystsdwanmanager" object this report
+// reads: the SD-WAN transport color and the NAT type this OSIRIS JSON
+// Producer's own vendor extension namespace carries, never a generic
+// OSIRIS JSON field.
 type portExtensions struct {
-	Color   string `json:"color"`
-	NATType string `json:"nat_type"`
+	Color    string `json:"color"`
+	NATType  string `json:"nat_type"`
+	SiteRole string `json:"site_role"`
 }
 
 func decodePortExtensions(raw json.RawMessage) portExtensions {
 	var e struct {
-		VManage portExtensions `json:"osiris.cisco.vmanage"`
+		Manager portExtensions `json:"osiris.cisco.catalystsdwanmanager"`
 	}
 	if len(raw) == 0 {
-		return e.VManage
+		return e.Manager
 	}
 	_ = json.Unmarshal(raw, &e)
-	return e.VManage
+	return e.Manager
 }
 
-// routerNameFor returns the name of the router that "contains" portID
-// (the document's own "contains" connection, source the router, target
+// deviceNameFor returns the name of the device that "contains" portID
+// (the document's own "contains" connection, source the device, target
 // the port), or "(absent)" when no such connection resolves never
 // inferred from the port's own native-ID prefix.
-func routerNameFor(g *graph.Graph, portID string) string {
+func deviceNameFor(g *graph.Graph, portID string) string {
 	for _, idx := range g.InEdges[portID] {
 		e := g.Edges[idx]
 		if e.Type != "contains" {
@@ -283,14 +303,21 @@ func routerNameFor(g *graph.Graph, portID string) string {
 	return "(absent)"
 }
 
-// buildPortSummary reads every network.router.port resource under
-// ProviderName once, sorted by ID, across every router in the
-// document.
+// portTypes are the resource types the port census covers: a router's
+// own ports and a controller's own interfaces.
+var portTypes = []string{"network.router.port", "network.interface"}
+
+// buildPortSummary reads every portTypes resource under ProviderName
+// once, by type then ID, across every device in the document.
 func buildPortSummary(g *graph.Graph) PortSummary {
 	var s PortSummary
 	byAdmin := map[string]int{}
 	byStatus := map[string]int{}
-	for _, id := range sortedByType(g, "network.router.port") {
+	var ids []string
+	for _, typ := range portTypes {
+		ids = append(ids, sortedByType(g, typ)...)
+	}
+	for _, id := range ids {
 		r := g.Resources[id]
 		if r.Provider.Name != ProviderName {
 			continue
@@ -310,13 +337,14 @@ func buildPortSummary(g *graph.Graph) PortSummary {
 			name = labelOr(r.Name, id)
 		}
 		s.Rows = append(s.Rows, PortInfo{
-			RouterName: routerNameFor(g, id), Name: name,
+			DeviceName: deviceNameFor(g, id), Name: name,
 			Status: stringOrAbsent(r.Status), AdminStatus: stringOrAbsent(p.AdminStatus),
 			OperStatus: stringOrAbsent(p.OperStatus),
-			SpeedMbps:  int64OrAbsent(p.SpeedMbps), MTU: int64OrAbsent(p.MTU), VRFID: stringOrAbsent(p.VRFID),
+			SpeedMbps:  int64OrAbsent(p.SpeedMbps), MTU: int64OrAbsent(p.MTU), VPNID: stringOrAbsent(p.VPNID),
 			MACAddress: stringOrAbsent(p.MACAddress), PublicIP: stringOrAbsent(p.IPAddresses.PublicIP),
 			PrivateIP: p.IPAddresses.PrivateIP,
 			Color:     stringOrAbsent(ext.Color), NATType: stringOrAbsent(ext.NATType),
+			SiteRole: stringOrAbsent(ext.SiteRole),
 		})
 	}
 	s.ByAdminStatus = sortedKV(byAdmin)
@@ -324,8 +352,8 @@ func buildPortSummary(g *graph.Graph) PortSummary {
 	return s
 }
 
-// SiteInfo is one group this document's routers belong to (this
-// producer's own fixtures use "physical.room", but nothing here
+// SiteInfo is one group this document's devices belong to (this OSIRIS
+// JSON Producer's own fixtures use "logical.site", but nothing here
 // assumes that type every group is read the same way, literally).
 type SiteInfo struct {
 	ID, Name, Type      string
@@ -340,11 +368,11 @@ type siteProperties struct {
 	} `json:"geo_location"`
 }
 
-// buildSites lists every group in the document, sorted by name then
-// ID, with its own geo-location when present and its own member count
-// never filtered by group type, since this package does not assume
-// every vManage document's own site group carries the same type its
-// one reviewed fixture happens to use.
+// buildSites lists every group in the document, sorted by name then ID,
+// with its own geo-location when present and its own member count never
+// filtered by group type, since this package does not assume every
+// Catalyst SD-WAN Manager document's own site group carries the same
+// type its one reviewed fixture happens to use.
 func buildSites(g *graph.Graph) []SiteInfo {
 	type keyed struct {
 		id string
@@ -386,10 +414,11 @@ func buildSites(g *graph.Graph) []SiteInfo {
 // re-derived from g.
 func BuildReportModel(g *graph.Graph, md document.Metadata, inputSHA string) ReportModel {
 	return ReportModel{
-		Signature: buildSignature(md, inputSHA),
-		Routers:   buildRouters(g),
-		Ports:     buildPortSummary(g),
-		Sites:     buildSites(g),
+		Signature:   buildSignature(md, inputSHA),
+		Routers:     buildDevices(g, "network.router"),
+		Controllers: buildDevices(g, "osiris.cisco.controller"),
+		Ports:       buildPortSummary(g),
+		Sites:       buildSites(g),
 	}
 }
 
