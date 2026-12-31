@@ -30,7 +30,7 @@ var acFleetSectionTitle = map[string]string{
 
 // acReportTOC is every H2 heading this renderer writes, in emission
 // order, kept in sync with Render's own section list by hand (see
-// markdown.TableOfContents' doc comment): Signature has no heading of
+// markdown.TableOfContent's doc comment): Signature has no heading of
 // its own (it goes straight under the title) and so is not listed
 // here, there would be nothing to link to.
 var acReportTOC = []string{
@@ -118,10 +118,11 @@ func sectionSignature(p *acMDPrinter, m ReportModel, artifact time.Time) {
 		p.linef("| Report generated | %s |", artifact.Format(time.RFC3339))
 	}
 	p.linef("| Snapshot timestamp | %s |", markdown.TableCell(s.Timestamp))
-	p.linef("| Generator name | %s |", markdown.TableCell(s.GeneratorName))
-	p.linef("| Generator version | %s |", markdown.TableCell(s.GeneratorVersion))
-	p.linef("| Generator URL | %s |", generatorURLCell(s.GeneratorURL))
+	p.linef("| OSIRIS JSON Producer | %s |", markdown.TableCell(s.GeneratorName))
+	p.linef("| OSIRIS JSON Producer version | %s |", markdown.TableCell(s.GeneratorVersion))
+	p.linef("| OSIRIS JSON Producer URL | %s |", generatorURLCell(s.GeneratorURL))
 	p.linef("| Scope purpose | %s |", markdown.TableCell(s.ScopePurpose))
+	p.linef("| Scope description | %s |", markdown.TableCell(s.ScopeDescription))
 	p.linef("| Scope providers | %s |", joinOrAbsentCell(s.ScopeProviders))
 	p.linef("| Scope sites | %s |", joinOrAbsentCell(s.ScopeSites))
 	p.linef("| Scope clusters | %s |", joinOrAbsentCell(s.ScopeClusters))
@@ -138,13 +139,13 @@ func sectionSignature(p *acMDPrinter, m ReportModel, artifact time.Time) {
 // both are present. The visible text is the coordinate pair itself, so
 // the value is readable even before clicking; markdown.Link's own
 // destination sanitization applies here exactly as it does for the
-// Generator URL, the coordinates are document-derived, so
+// OSIRIS JSON Producer URL, the coordinates are document-derived, so
 // still untrusted.
 func googleMapsLinkCell(lat, lon string) string {
 	return markdown.Link(lat+", "+lon, "https://www.google.com/maps?q="+lat+","+lon)
 }
 
-// generatorURLCell renders the generator URL as a real link when
+// generatorURLCell renders the OSIRIS JSON Producer URL as a real link when
 // present (markdown.Link only makes http/https/mailto active, so any
 // other scheme still renders as inert text), or "(absent)".
 func generatorURLCell(url string) string {
@@ -380,10 +381,10 @@ func sectionDeviceProperties(p *acMDPrinter, m ReportModel, _ time.Time) {
 }
 
 // sectionScopeNote explains what a single OSIRIS JSON snapshot cannot
-// show and points at the producer's own documentation page for future
-// coverage, the URL comes from the document's own
+// show and points at the OSIRIS JSON Producer's own documentation page
+// for future coverage, the URL comes from the document's own
 // metadata.generator.url (Signature.GeneratorURL), never hardcoded, so
-// this stays correct if the producer's docs move.
+// this stays correct if the OSIRIS JSON Producer's docs move.
 func sectionScopeNote(p *acMDPrinter, m ReportModel, _ time.Time) {
 	p.line("## Out of scope for this report")
 	p.blank()
@@ -394,7 +395,7 @@ func sectionScopeNote(p *acMDPrinter, m ReportModel, _ time.Time) {
 		"historical view.")
 	if url := m.Signature.GeneratorURL; url != "" {
 		p.blank()
-		p.line("Coverage may grow in a future release of the HPE Aruba Central producer, see " +
+		p.line("Coverage may grow in a future release of the OSIRIS JSON Producer for HPE Aruba Central, see " +
 			markdown.Link(url, url) + " for what it currently emits.")
 	}
 	p.blank()

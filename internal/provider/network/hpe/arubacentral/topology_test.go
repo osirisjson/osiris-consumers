@@ -96,8 +96,8 @@ func TestTopologyRenderAccesspointGetsAccesspointIcon(t *testing.T) {
 
 func TestTopologyRenderNodeValueIsJustTheName(t *testing.T) {
 	out := renderTopology(t, fixture)
-	if !strings.Contains(out, `value="TEST-GW01"`) {
-		t.Error(`gateway node value should be exactly its name "TEST-GW01"`)
+	if !strings.Contains(out, `value="LAB-GW21"`) {
+		t.Error(`gateway node value should be exactly its name "LAB-GW21"`)
 	}
 	if strings.Contains(out, "resources.type.") {
 		t.Error(`"resources.type." leaked into rendered output`)
@@ -111,11 +111,11 @@ func TestTopologyRenderNodeValueIsJustTheName(t *testing.T) {
 }
 
 func TestTopologyRenderStackedSwitchGetsStackIcon(t *testing.T) {
-	// Both switches in the fixture are VSX-paired with each other; the
-	// icon variant alone conveys that now (no separate text label).
+	// Every switch in the fixture is a stack member or VSX-paired; the
+	// icon variant alone conveys that (no separate text label).
 	out := renderTopology(t, fixture)
 	if !strings.Contains(out, switchStackIconDataURI) {
-		t.Error("stack icon not found; expected both switches to be VSX-paired")
+		t.Error("stack icon not found; expected every switch to be stacked or VSX-paired")
 	}
 	if strings.Contains(out, switchIconDataURI) {
 		t.Error("plain switch icon used where a stacked one was expected for every switch in this fixture")
@@ -123,38 +123,48 @@ func TestTopologyRenderStackedSwitchGetsStackIcon(t *testing.T) {
 }
 
 func TestTopologyRenderOnlyDrawsDeviceToDeviceEdges(t *testing.T) {
-	// The fixture asserts exactly one connection between two visible-
-	// type resources: the VSX pairing between the two switches. Every
-	// other connection touches a port, radio, WLAN, tunnel endpoint, or
-	// client none of those are drawn on this page.
+	// The fixture asserts five connections between two different
+	// devices, directly or through their ports: the VSX pairing, the
+	// active AP -> gateway tunnel, and three port neighbor links
+	// (LAB-SW01 1/1/1 to LAB-AP11 eth0, LAB-SW04 to LAB-SW05 on 1/1/49
+	// and 1/1/50). Everything else touches a client, WLAN, tunnel
+	// endpoint, or an unmanaged neighbor, none drawn on this page.
 	out := renderTopology(t, fixture)
 	got := strings.Count(out, `edge="1"`)
-	if got != 1 {
-		t.Errorf("emitted %d edges, want exactly 1 (the VSX pairing)", got)
+	if got != 5 {
+		t.Errorf("emitted %d edges, want exactly 5", got)
+	}
+	for _, label := range []string{`value="1/1/1 - eth0"`, `value="1/1/49 - 1/1/49"`, `value="1/1/50 - 1/1/50"`} {
+		if !strings.Contains(out, label) {
+			t.Errorf("neighbor link label %s not found", label)
+		}
 	}
 	if !strings.Contains(out, "curved=1") {
 		t.Error("edge style should always be curved")
 	}
 }
 
-func TestStackedSwitchesFindsTheVSXPair(t *testing.T) {
+func TestStackedSwitchesFindsStackAndVSXMembers(t *testing.T) {
 	g := build(t, fixture)
 	stacked := StackedSwitches(g)
-	for _, id := range []string{"hpe.arubacentral::TST0000002", "hpe.arubacentral::AB12CDE3F4"} {
+	// TST0000001..3 are members of the stack group; TST0000004 and
+	// TST0000005 are the VSX pair.
+	for _, n := range []string{"1", "2", "3", "4", "5"} {
+		id := "hpe.arubacentral::TST000000" + n
 		if !stacked[id] {
 			t.Errorf("StackedSwitches missing %s", id)
 		}
 	}
-	if len(stacked) != 2 {
-		t.Errorf("got %d stacked resources, want exactly the 2 VSX-paired switches", len(stacked))
+	if len(stacked) != 5 {
+		t.Errorf("got %d stacked resources, want 5 (3 stack members + 2 VSX-paired)", len(stacked))
 	}
 }
 
 func TestTopologyRenderFooterUsesDocumentMetadata(t *testing.T) {
 	out := renderTopology(t, fixture)
 	// The OSIRIS JSON document metadata.scope: purpose "audit", sites
-	// ["BRANCH-01"], clusters ["eucentral3 (...)"].
-	for _, want := range []string{"BRANCH-01", "audit", "eucentral3"} {
+	// ["MXP"], clusters ["eucentral3"].
+	for _, want := range []string{"MXP", "audit", "eucentral3"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("footer missing %q; full output was:\n%s", want, out)
 		}

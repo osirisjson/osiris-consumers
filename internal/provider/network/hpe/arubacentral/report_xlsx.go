@@ -100,15 +100,15 @@ func interfacesSheet(rows []InterfaceInfo) xlsx.Sheet {
 		Name: "Interfaces",
 		Header: []string{
 			"Device", "Port", "Description", "Status", "Admin status", "Oper status",
-			"Connector", "Duplex", "Speed (Mbps)", "MTU", "Native VLAN", "Allowed VLANs",
-			"PoE status", "LAG", "Module",
+			"Connector", "Duplex", "Speed", "MTU", "Native VLAN", "Allowed VLANs",
+			"VLAN groups", "PoE status", "LAG", "Module",
 		},
 	}
 	for _, p := range rows {
 		s.Rows = append(s.Rows, []string{
 			p.Device, p.Port, p.Description, p.Status, p.AdminStatus, p.OperStatus,
 			p.Connector, p.Duplex, p.SpeedMbps, p.MTU, p.NativeVLAN, p.AllowedVLANs,
-			p.PoEStatus, p.LAG, p.Module,
+			p.VLANs, p.PoEStatus, p.LAG, p.Module,
 		})
 	}
 	return s

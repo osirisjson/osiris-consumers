@@ -2,8 +2,11 @@
 // provenance badge, a snapshot-metadata footer band, one icon node for
 // each network.gateway, network.switch, and
 // osiris.hpe.arubacentral.accesspoint resource, and a curved edge for
-// each connection whose both endpoints are one of those three visible
-// types. It deliberately does not reuse internal/render/drawio swimlane
+// each connection whose endpoints are, or are owned by, one of those
+// three visible types: a neighbor link the document reports between two
+// ports is drawn between the port's owning devices, labeled with the
+// port names (ownership read from the document, see owner.go).
+// It deliberately does not reuse internal/render/drawio swimlane
 // layout: that engine nests the group forest as containers, which this
 // design replaces with a flat icon grid plus a metadata footer.
 //
@@ -66,10 +69,20 @@ var acColumnOrder = []string{
 }
 
 // StackedSwitches returns the resource identifiers that participate in
-// at least one vsxConnectionType connection: the document's own
-// assertion of switch stacking, never an inferred structural guess.
+// at least one vsxConnectionType connection or are members of an
+// osiris.hpe.arubacentral.stack group: the document's own assertion of
+// switch stacking, never an inferred structural guess.
 func StackedSwitches(g *graph.Graph) map[string]bool {
 	stacked := make(map[string]bool)
+	for _, gid := range g.GroupIDs {
+		grp := g.Groups[gid]
+		if grp == nil || grp.Type != stackGroupType {
+			continue
+		}
+		for _, m := range grp.Members {
+			stacked[m] = true
+		}
+	}
 	for _, e := range g.Edges {
 		if e.Type != vsxConnectionType {
 			continue
@@ -89,6 +102,8 @@ func StackedSwitches(g *graph.Graph) map[string]bool {
 type TopologyRenderer struct {
 	model    *topology.Topology
 	stacked  map[string]bool
+	owners   ownerIndex
+	g        *graph.Graph
 	scope    scopeFields
 	metadata document.Metadata
 	artifact time.Time
@@ -103,6 +118,8 @@ func NewTopologyRenderer(model *topology.Topology, g *graph.Graph, md document.M
 	return &TopologyRenderer{
 		model:    model,
 		stacked:  StackedSwitches(g),
+		owners:   buildOwnerIndex(g),
+		g:        g,
 		scope:    decodeScope(md.Scope),
 		metadata: md,
 		artifact: artifactTime.UTC(),
@@ -168,8 +185,8 @@ func placeByColumn(visible []topology.Node) (placed []acPlacedNode, contentW, co
 
 // ChooseTopologyPage returns the page size a TopologyRenderer would
 // choose for model the same content-fit computation Render uses,
-// exposed as a pure function of the model so a caller (the consumer
-// facade) can report the choice without re-rendering. Mirrors
+// exposed as a pure function of the model so a caller (the OSIRIS JSON
+// Consumers facade) can report the choice without re-rendering. Mirrors
 // internal/render/drawio.ChoosePage's role for the generic renderer.
 func ChooseTopologyPage(model *topology.Topology) PageInfo {
 	var visible []topology.Node
@@ -214,7 +231,9 @@ func (r *TopologyRenderer) Render(ctx context.Context, w io.Writer) error {
 	}
 
 	ids := make(map[string]string, len(placed))
+	centers := make(map[string]point, len(placed))
 	for i, pl := range placed {
+		centers[pl.node.ID] = point{pl.x + acNodeSize/2, pl.y + acNodeSize/2}
 		id := "n" + strconv.Itoa(i)
 		ids[pl.node.ID] = id
 		p.cell(id, "1", r.nodeStyle(pl.node), r.nodeValue(pl.node), pl.x, pl.y, acNodeSize, acNodeSize)
@@ -229,18 +248,28 @@ func (r *TopologyRenderer) Render(ctx context.Context, w io.Writer) error {
 		return err
 	}
 
-	// A connection is drawn only when both endpoints are one of the
-	// visible types above not because it is unresolved, but because
-	// this page curates to devices only. A port-to-device "contains"
-	// edge, for instance, never appears here.
+	// A connection is drawn only when both endpoints are, or are
+	// owned by, one of the visible types above, and they are two
+	// different devices: this page curates to devices only. A
+	// "contains" edge (device to port, site to device) never appears
+	// here.
 	edgeSeq := 0
+	parallel := make(map[[2]string]int)
 	for _, e := range m.Edges {
-		src, srcOK := ids[e.Source]
-		dst, dstOK := ids[e.Target]
-		if !srcOK || !dstOK {
+		if e.Type == containsType {
 			continue
 		}
-		p.edge("e"+strconv.Itoa(edgeSeq), src, dst, edgeStyle(e))
+		srcDev, dstDev := r.owners[e.Source], r.owners[e.Target]
+		src, srcOK := ids[srcDev]
+		dst, dstOK := ids[dstDev]
+		if !srcOK || !dstOK || srcDev == dstDev {
+			continue
+		}
+		pair := [2]string{min(srcDev, dstDev), max(srcDev, dstDev)}
+		slot := parallel[pair]
+		parallel[pair]++
+		wp, bent := waypoint(centers, srcDev, dstDev, slot)
+		p.edge("e"+strconv.Itoa(edgeSeq), src, dst, edgeStyle(e), r.edgeValue(e, srcDev, dstDev), wp, bent)
 		edgeSeq++
 		if edgeSeq%1024 == 0 {
 			if err := ctx.Err(); err != nil {
@@ -279,6 +308,36 @@ func (r *TopologyRenderer) nodeStyle(n topology.Node) string {
 	}
 }
 
+// edgeValue labels a connection drawn between two devices on behalf of
+// their ports: the port names the document gives, "source - target",
+// a side left out when that end is the device itself. A device-to-
+// device connection is labeled with the connection's own name, none
+// when the document gives it no name.
+func (r *TopologyRenderer) edgeValue(e topology.Edge, srcDev, dstDev string) string {
+	end := func(id, dev string) string {
+		if id == dev {
+			return ""
+		}
+		if res := r.g.Resources[id]; res != nil && res.Name != "" {
+			return res.Name
+		}
+		return id
+	}
+	src, dst := end(e.Source, srcDev), end(e.Target, dstDev)
+	switch {
+	case src == "" && dst == "":
+		if c := r.g.Connections[e.ID]; c != nil {
+			return drawio.Attr(c.Name)
+		}
+		return ""
+	case src == "":
+		return drawio.Attr(dst)
+	case dst == "":
+		return drawio.Attr(src)
+	}
+	return drawio.Attr(src + " - " + dst)
+}
+
 // nodeValue is the icon label: the resource's own name (or its opaque
 // ID when unnamed Node.Label already carries that fallback), shown
 // in bold via the style's fontStyle=1, not the value itself.
@@ -287,7 +346,7 @@ func (r *TopologyRenderer) nodeValue(n topology.Node) string {
 }
 
 // emitFooter writes the snapshot-metadata band: SITE, the OSIRIS JSON
-// credit line, CLUSTER, snapshot timestamp, generator version, and
+// credit line, CLUSTER, snapshot timestamp, OSIRIS JSON Producer version, and
 // scope purpose, each shown as the document asserts it, "(absent)"
 // when the document carried no such field (evidence-state, never
 // fabricated). Every offset and width was tuned against acFooterRefW
@@ -324,13 +383,14 @@ func (r *TopologyRenderer) emitFooter(p *acPrinter, pageW, pageH int) {
 
 // scopeFields is the subset of "metadata.scope" the footer discloses.
 // Decoded best-effort: an absent or malformed field stays zero rather
-// than failing the render (the receipt already gates malformed input;
+// than failing the render (validation already gates malformed input;
 // this is presentation over an already-validated document).
 type scopeFields struct {
-	Purpose   string   `json:"purpose"`
-	Providers []string `json:"providers"`
-	Sites     []string `json:"sites"`
-	Clusters  []string `json:"clusters"`
+	Purpose     string   `json:"purpose"`
+	Description string   `json:"description"`
+	Providers   []string `json:"providers"`
+	Sites       []string `json:"sites"`
+	Clusters    []string `json:"clusters"`
 }
 
 func decodeScope(raw json.RawMessage) scopeFields {
@@ -360,6 +420,84 @@ func stringOrAbsent(s string) string {
 	return s
 }
 
+// point is a position in mxGraph user units.
+type point struct{ x, y int }
+
+// Edge routing, in mxGraph user units: parallelStep separates
+// connections between the same two devices; detourBow moves a line off
+// a device it would otherwise run across.
+const (
+	parallelStep = 80
+	detourBow    = 70
+)
+
+// waypoint returns the two control points that keep the slot-th
+// connection between src and dst apart from the others between them,
+// and off any other device the straight line would cross; bent is
+// false when the straight line is clear and it is the first connection
+// of the pair. Both points sit at the same perpendicular offset, a
+// quarter and three quarters along the line, so the curve follows the
+// offset and its label (drawn at the path's middle) stays on it.
+func waypoint(centers map[string]point, src, dst string, slot int) ([2]point, bool) {
+	a, b := centers[src], centers[dst]
+	// Orient the pair the same way for both directions, so parallel
+	// connections recorded in opposite directions still fan out.
+	if src > dst {
+		a, b = b, a
+	}
+	offset := 0
+	for id, c := range centers {
+		if id != src && id != dst && nearSegment(c, a, b, acNodeSize) {
+			offset = detourBow
+			break
+		}
+	}
+	// Slots 1, 2, 3, 4... alternate sides: +1, -1, +2, -2 steps.
+	if slot > 0 {
+		step := (slot + 1) / 2 * parallelStep
+		if slot%2 == 0 {
+			step = -step
+		}
+		offset += step
+	}
+	if offset == 0 {
+		return [2]point{}, false
+	}
+	dx, dy := float64(b.x-a.x), float64(b.y-a.y)
+	l := math.Hypot(dx, dy)
+	if l == 0 {
+		return [2]point{}, false
+	}
+	at := func(t float64) point {
+		return point{
+			int(math.Round(float64(a.x) + t*dx + dy/l*float64(offset))),
+			int(math.Round(float64(a.y) + t*dy - dx/l*float64(offset))),
+		}
+	}
+	// The points follow the edge's own direction, so the path runs
+	// from its source to its target.
+	if src > dst {
+		return [2]point{at(0.75), at(0.25)}, true
+	}
+	return [2]point{at(0.25), at(0.75)}, true
+}
+
+// nearSegment reports whether c lies within d of the segment a-b,
+// strictly between its ends.
+func nearSegment(c, a, b point, d int) bool {
+	dx, dy := float64(b.x-a.x), float64(b.y-a.y)
+	l2 := dx*dx + dy*dy
+	if l2 == 0 {
+		return false
+	}
+	t := (float64(c.x-a.x)*dx + float64(c.y-a.y)*dy) / l2
+	if t <= 0 || t >= 1 {
+		return false
+	}
+	px, py := float64(a.x)+t*dx, float64(a.y)+t*dy
+	return math.Hypot(float64(c.x)-px, float64(c.y)-py) < float64(d)
+}
+
 // --- draw.io styles --------------------------------------------------
 
 const (
@@ -376,12 +514,13 @@ func iconStyle(dataURI string) string {
 // edgeStyle maps the literal connection direction onto arrow heads,
 // mirroring internal/render/drawio's generic edgeStyle (that function
 // is unexported to this package's own renderer, drawn separately).
-// Every edge on this page is curved: with the flat,
-// swimlane-free icon grid, curved routing reads better than orthogonal
-// right angles. This replicate the same visual topology composition
-// available on HPE Arubacentral web interface.
+// Every edge on this page is curved: with the flat, swimlane-free icon
+// grid, a line bowed through its waypoint (see waypoint) reads better
+// than orthogonal right angles and keeps parallel links apart. This
+// replicates the visual topology composition of the HPE Aruba
+// Networking Central web interface.
 func edgeStyle(e topology.Edge) string {
-	base := "edgeStyle=orthogonalEdgeStyle;rounded=0;curved=1;html=1;"
+	base := "rounded=0;curved=1;html=1;fontSize=10;labelBackgroundColor=default;"
 	switch e.Direction {
 	case "reverse":
 		base += "endArrow=none;startArrow=block;"
@@ -413,10 +552,18 @@ func (p *acPrinter) textCell(id, style, value string, x, y, w, h int) {
 	p.cell(id, "1", style, value, x, y, w, h)
 }
 
-func (p *acPrinter) edge(id, source, target, style string) {
+func (p *acPrinter) edge(id, source, target, style, value string, wp [2]point, bent bool) {
 	p.raw(fmt.Sprintf(
-		`        <mxCell id="%s" value="" style="%s" edge="1" parent="1" source="%s" target="%s">`+"\n",
-		drawio.Attr(id), style, drawio.Attr(source), drawio.Attr(target)))
-	p.raw(`          <mxGeometry relative="1" as="geometry" />` + "\n")
+		`        <mxCell id="%s" value="%s" style="%s" edge="1" parent="1" source="%s" target="%s">`+"\n",
+		drawio.Attr(id), value, style, drawio.Attr(source), drawio.Attr(target)))
+	if !bent {
+		p.raw(`          <mxGeometry relative="1" as="geometry" />` + "\n")
+		p.raw("        </mxCell>\n")
+		return
+	}
+	p.raw(`          <mxGeometry relative="1" as="geometry">` + "\n")
+	p.raw(fmt.Sprintf(`            <Array as="points"><mxPoint x="%d" y="%d" /><mxPoint x="%d" y="%d" /></Array>`+"\n",
+		wp[0].x, wp[0].y, wp[1].x, wp[1].y))
+	p.raw(`          </mxGeometry>` + "\n")
 	p.raw("        </mxCell>\n")
 }
