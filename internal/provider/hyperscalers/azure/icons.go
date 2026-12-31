@@ -56,7 +56,7 @@ var armTypeIcon = map[string]string{
 	"microsoft.recoveryservices/vaults":                "management_governance/Recovery_Services_Vaults.svg",
 }
 
-// osirisTypeIcon maps an OSIRIS JSON resource type to an azure2 icon
+// osirisjsonTypeIcon maps an OSIRIS JSON resource type to an azure2 icon
 // path used when no ARM-type-specific entry in armTypeIcon applies: a
 // single OSIRIS JSON type can cover more than one ARM shape (a
 // "compute.cluster" resource is an AKS cluster in general, but
@@ -65,7 +65,7 @@ var armTypeIcon = map[string]string{
 // ARM type; every other compute.cluster resource falls back to here).
 // "osiris.azure.keyvault" for example has no ARM-type qualifier, so
 // it is keyed at the OSIRIS JSON type level directly.
-var osirisTypeIcon = map[string]string{
+var osirisjsonTypeIcon = map[string]string{
 	"application.database":                    "databases/SQL_Database.svg",
 	"compute.cluster":                         "compute/Kubernetes_Services.svg",
 	"network.endpoint":                        "networking/Private_Endpoint.svg",
@@ -89,14 +89,14 @@ var osirisTypeIcon = map[string]string{
 	"osiris.azure.communicationservice":       "other/Azure_Communication_Services.svg",
 }
 
-// iconForOSIRISType returns the azure2 icon path (relative to
-// azureIconBase) for osirisType, and whether one was found.
-func iconForOSIRISType(osirisType string) (string, bool) {
-	path, ok := osirisTypeIcon[osirisType]
+// iconForOSIRISJSONType returns the azure2 icon path (relative to
+// azureIconBase) for osirisjsonType, and whether one was found.
+func iconForOSIRISJSONType(osirisjsonType string) (string, bool) {
+	path, ok := osirisjsonTypeIcon[osirisjsonType]
 	return path, ok
 }
 
-// osirisTypeStencilShape maps an OSIRIS JSON resource type to complete
+// osirisjsonTypeStencilShape maps an OSIRIS JSON resource type to complete
 // draw.io vector stencil shape definition not an azure2 clipart image
 // at all. draw.io bundles its own Kubernetes stencil library
 // (shape=mxgraph.kubernetes.*) separately from the azure2 icon set; an
@@ -104,16 +104,16 @@ func iconForOSIRISType(osirisType string) (string, bool) {
 // icon. Checked before iconPathFor in nodeStyleFor, since a type listed
 // here never falls through to an image icon at all the two mechanisms
 // are mutually exclusive per type.
-var osirisTypeStencilShape = map[string]string{
+var osirisjsonTypeStencilShape = map[string]string{
 	"osiris.azure.aks.nodepool":        "shape=mxgraph.kubernetes.icon2;kubernetesLabel=1;prIcon=node",
 	"osiris.azure.emailservice.domain": "shape=mxgraph.azure.message",
 }
 
-// stencilStyleForOSIRISType returns the complete draw.io style for a
-// vector stencil shape (osirisTypeStencilShape), with the same label/
+// stencilStyleForOSIRISJSONType returns the complete draw.io style for a
+// vector stencil shape (osirisjsonTypeStencilShape), with the same label/
 // alignment conventions iconStyle uses, and whether one was found.
-func stencilStyleForOSIRISType(osirisType string) (string, bool) {
-	shape, ok := osirisTypeStencilShape[osirisType]
+func stencilStyleForOSIRISJSONType(osirisjsonType string) (string, bool) {
+	shape, ok := osirisjsonTypeStencilShape[osirisjsonType]
 	if !ok {
 		return "", false
 	}

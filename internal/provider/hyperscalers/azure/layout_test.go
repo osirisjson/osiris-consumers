@@ -77,7 +77,7 @@ func TestComposeResourceGroupNestsSubnetOnlyWithRealContainsEdge(t *testing.T) {
 		{ID: "orphan", Label: "orphan", Type: "network.subnet"},
 	}
 	edges := []topology.Edge{
-		{ID: "e-contains", Source: "owned", Target: "vnet1", Type: "contains", SourceResolved: true, TargetResolved: true},
+		{ID: "e-contains", Source: "vnet1", Target: "owned", Type: "contains", SourceResolved: true, TargetResolved: true},
 	}
 	r, idx := newTestRenderer(nodes, edges)
 	flat, composites := r.composeResourceGroup(nodes, idx, 4000)
@@ -118,7 +118,7 @@ func TestComposeResourceGroupWrapsVMOnlyWithRealNICEdge(t *testing.T) {
 		{ID: "nic1", Label: "nic1", Type: "network.interface"},
 	}
 	edges := []topology.Edge{
-		{ID: "e-vm-nic", Source: "vm1", Target: "nic1", Type: "network", SourceResolved: true, TargetResolved: true},
+		{ID: "e-vm-nic", Source: "vm1", Target: "nic1", Type: "contains", SourceResolved: true, TargetResolved: true},
 	}
 	r, idx := newTestRenderer(nodes, edges)
 	flat, composites := r.composeResourceGroup(nodes, idx, 4000)
@@ -131,6 +131,46 @@ func TestComposeResourceGroupWrapsVMOnlyWithRealNICEdge(t *testing.T) {
 	}
 	if !r.consumedEdgeIDs["e-vm-nic"] {
 		t.Errorf("the VM<->NIC edge must be marked consumed once shown inside the wrapper")
+	}
+}
+
+// TestComposeResourceGroupWrapsPrivateEndpointWithItsNIC covers the
+// OSIRIS JSON Producer's private endpoint shape: the endpoint
+// "contains" its NIC, and only the NIC attaches to the subnet. The
+// endpoint and the NIC share one "Private Endpoint <name>" wrapper; the
+// NIC's subnet attachment stays an edge.
+func TestComposeResourceGroupWrapsPrivateEndpointWithItsNIC(t *testing.T) {
+	nodes := []topology.Node{
+		{ID: "pe1", Label: "LAB-PE-01", Type: "network.endpoint"},
+		{ID: "nic1", Label: "LAB-PE-01-nic", Type: "network.interface"},
+		{ID: "subnet1", Label: "subnet1", Type: "network.subnet"},
+	}
+	edges := []topology.Edge{
+		{ID: "e-pe-nic", Source: "pe1", Target: "nic1", Type: "contains", SourceResolved: true, TargetResolved: true},
+		{ID: "e-nic-subnet", Source: "nic1", Target: "subnet1", Type: "network", SourceResolved: true, TargetResolved: true},
+	}
+	r, idx := newTestRenderer(nodes, edges)
+	flat, composites := r.composeResourceGroup(nodes, idx, 4000)
+
+	if len(composites) != 1 || composites[0].groupType != "azure.vmwrapper" {
+		t.Fatalf("composites = %+v, want exactly one wrapper", composites)
+	}
+	if got, want := composites[0].value, "Private Endpoint LAB-PE-01"; got != want {
+		t.Errorf("wrapper title = %q, want %q", got, want)
+	}
+	if len(composites[0].members) != 2 {
+		t.Errorf("wrapper members = %+v, want the endpoint and its NIC", composites[0].members)
+	}
+	for _, n := range flat {
+		if n.ID == "pe1" || n.ID == "nic1" {
+			t.Errorf("%s must be inside the wrapper, not flat", n.ID)
+		}
+	}
+	if !r.consumedEdgeIDs["e-pe-nic"] {
+		t.Errorf("the endpoint -> NIC edge must be consumed by the wrapper")
+	}
+	if r.consumedEdgeIDs["e-nic-subnet"] {
+		t.Errorf("the NIC -> subnet attachment must stay drawn")
 	}
 }
 
@@ -160,7 +200,7 @@ func TestComposeResourceGroupSQLVMAlsoWrapsFromARealEdge(t *testing.T) {
 		{ID: "nic1", Label: "nic1", Type: "network.interface"},
 	}
 	edges := []topology.Edge{
-		{ID: "e0", Source: "sqlvm1", Target: "nic1", Type: "network", SourceResolved: true, TargetResolved: true},
+		{ID: "e0", Source: "sqlvm1", Target: "nic1", Type: "contains", SourceResolved: true, TargetResolved: true},
 	}
 	r, idx := newTestRenderer(nodes, edges)
 	_, composites := r.composeResourceGroup(nodes, idx, 4000)
@@ -177,9 +217,9 @@ func TestNSGBadgeNestsInsideItsSpecificSubnetNeverGenericallyOnTheVNet(t *testin
 		{ID: "nsg1", Label: "nsg1", Type: "network.security.group"},
 	}
 	edges := []topology.Edge{
-		{ID: "e-a", Source: "subnetA", Target: "vnet1", Type: "contains", SourceResolved: true, TargetResolved: true},
-		{ID: "e-b", Source: "subnetB", Target: "vnet1", Type: "contains", SourceResolved: true, TargetResolved: true},
-		{ID: "e-nsg", Source: "subnetA", Target: "nsg1", Type: "network", SourceResolved: true, TargetResolved: true},
+		{ID: "e-a", Source: "vnet1", Target: "subnetA", Type: "contains", SourceResolved: true, TargetResolved: true},
+		{ID: "e-b", Source: "vnet1", Target: "subnetB", Type: "contains", SourceResolved: true, TargetResolved: true},
+		{ID: "e-nsg", Source: "subnetA", Target: "nsg1", Type: "osiris.azure.nsg.association", SourceResolved: true, TargetResolved: true},
 	}
 	r, idx := newTestRenderer(nodes, edges)
 	_, composites := r.composeResourceGroup(nodes, idx, 4000)
@@ -223,10 +263,10 @@ func TestNSGWithMultipleAssociationsGetsOneBadgePerAssociation(t *testing.T) {
 		{ID: "nsg1", Label: "nsg1", Type: "network.security.group"},
 	}
 	edges := []topology.Edge{
-		{ID: "e-a", Source: "subnetA", Target: "vnet1", Type: "contains", SourceResolved: true, TargetResolved: true},
-		{ID: "e-b", Source: "subnetB", Target: "vnet1", Type: "contains", SourceResolved: true, TargetResolved: true},
+		{ID: "e-a", Source: "vnet1", Target: "subnetA", Type: "contains", SourceResolved: true, TargetResolved: true},
+		{ID: "e-b", Source: "vnet1", Target: "subnetB", Type: "contains", SourceResolved: true, TargetResolved: true},
 		{ID: "e-nsg-a", Source: "subnetA", Target: "nsg1", Type: "network", SourceResolved: true, TargetResolved: true},
-		{ID: "e-nsg-b", Source: "subnetB", Target: "nsg1", Type: "network", SourceResolved: true, TargetResolved: true},
+		{ID: "e-nsg-b", Source: "subnetB", Target: "nsg1", Type: "osiris.azure.nsg.association", SourceResolved: true, TargetResolved: true},
 	}
 	r, idx := newTestRenderer(nodes, edges)
 	_, composites := r.composeResourceGroup(nodes, idx, 4000)
@@ -273,8 +313,8 @@ func TestNSGSiblingBadgeOnAVMWrapperNIC(t *testing.T) {
 		{ID: "nsg1", Label: "nsg1", Type: "network.security.group"},
 	}
 	edges := []topology.Edge{
-		{ID: "e-vm-nic", Source: "vm1", Target: "nic1", Type: "network", SourceResolved: true, TargetResolved: true},
-		{ID: "e-nsg", Source: "nic1", Target: "nsg1", Type: "network", SourceResolved: true, TargetResolved: true},
+		{ID: "e-vm-nic", Source: "vm1", Target: "nic1", Type: "contains", SourceResolved: true, TargetResolved: true},
+		{ID: "e-nsg", Source: "nic1", Target: "nsg1", Type: "osiris.azure.nsg.association", SourceResolved: true, TargetResolved: true},
 	}
 	r, idx := newTestRenderer(nodes, edges)
 	_, composites := r.composeResourceGroup(nodes, idx, 4000)
@@ -345,31 +385,74 @@ func TestPlaceSubnetContainerIsFixedSizeAndVisuallyEmptyWithoutAnNSG(t *testing.
 	}
 }
 
-func TestHasContainsEdgeIsDirectionSensitive(t *testing.T) {
+// TestVNetContainsSubnetAcceptsSpecAndLegacyDirection pins the one
+// signal that nests a subnet: a literal "contains" edge between the two,
+// in the OSIRIS JSON specification's direction (VNet source, subnet
+// target) or the inverted direction OSIRIS JSON Producer versions before
+// 0.6.0 emitted. Any other connection type, or another VNet, never
+// matches.
+func TestVNetContainsSubnetAcceptsSpecAndLegacyDirection(t *testing.T) {
 	r, _ := newTestRenderer(nil, []topology.Edge{
-		{ID: "e0", Source: "subnet1", Target: "vnet1", Type: "contains", SourceResolved: true, TargetResolved: true},
+		{ID: "spec", Source: "vnet1", Target: "subnet1", Type: "contains", SourceResolved: true, TargetResolved: true},
+		{ID: "legacy", Source: "subnet2", Target: "vnet1", Type: "contains", SourceResolved: true, TargetResolved: true},
+		{ID: "other", Source: "vnet1", Target: "subnet3", Type: "network", SourceResolved: true, TargetResolved: true},
 	})
-	if !r.hasContainsEdge("subnet1", "vnet1") {
-		t.Errorf("expected the real subnet -> vnet contains edge to be found")
+	if !r.vnetContainsSubnet("vnet1", "subnet1") {
+		t.Errorf("spec direction vnet -> subnet must nest")
 	}
-	if r.hasContainsEdge("vnet1", "subnet1") {
-		t.Errorf("reversed direction must not match: OSIRIS JSON connections are directional, never inferred")
+	if !r.vnetContainsSubnet("vnet1", "subnet2") {
+		t.Errorf("legacy direction subnet -> vnet must still nest")
 	}
-	if r.hasContainsEdge("subnet1", "other-vnet") {
-		t.Errorf("a different target must not match")
+	if r.vnetContainsSubnet("vnet1", "subnet3") {
+		t.Errorf("a non-contains edge must never nest a subnet")
+	}
+	if r.vnetContainsSubnet("other-vnet", "subnet1") {
+		t.Errorf("a different VNet must not match")
 	}
 }
 
-func TestMarkEdgeConsumedIsUndirectedAndNoOpWithoutBID(t *testing.T) {
+func TestMarkEdgeConsumedIsUndirectedTypedAndNoOpWithoutBID(t *testing.T) {
 	r, _ := newTestRenderer(nil, []topology.Edge{
 		{ID: "e0", Source: "a", Target: "b", Type: "network", SourceResolved: true, TargetResolved: true},
+		{ID: "e1", Source: "a", Target: "b", Type: "dependency", SourceResolved: true, TargetResolved: true},
 	})
-	r.markEdgeConsumed("b", "a") // reversed order from the edge's own Source/Target
+	r.markEdgeConsumed("b", "a", "network") // reversed order from the edge's own Source/Target
 	if !r.consumedEdgeIDs["e0"] {
 		t.Errorf("markEdgeConsumed must find the edge in either direction")
 	}
-	r.markEdgeConsumed("x", "")
+	if r.consumedEdgeIDs["e1"] {
+		t.Errorf("an edge of another connection type between the same pair is a different relationship and must stay drawn")
+	}
+	r.markEdgeConsumed("x", "", "network")
 	if len(r.consumedEdgeIDs) != 1 {
 		t.Errorf("an empty idB must be a no-op, got consumedEdgeIDs = %v", r.consumedEdgeIDs)
+	}
+}
+
+// TestStructuralProjectionsKeyOnExplicitConnectionTypes guards G-8: a
+// VM wrapper is built only from the VM's own "contains" edge to a NIC,
+// and an NSG badge only from an NSG association, never from some other
+// relationship that happens to join two resources of those types.
+func TestStructuralProjectionsKeyOnExplicitConnectionTypes(t *testing.T) {
+	nodes := []topology.Node{
+		{ID: "vm1", Label: "vm1", Type: "compute.vm"},
+		{ID: "nic1", Label: "nic1", Type: "network.interface"},
+		{ID: "nsg1", Label: "nsg1", Type: "network.security.group"},
+	}
+	edges := []topology.Edge{
+		{ID: "e-dep", Source: "vm1", Target: "nic1", Type: "dependency", SourceResolved: true, TargetResolved: true},
+		{ID: "e-rev", Source: "nic1", Target: "vm1", Type: "contains", SourceResolved: true, TargetResolved: true},
+		{ID: "e-flow", Source: "nic1", Target: "nsg1", Type: "dataflow", SourceResolved: true, TargetResolved: true},
+	}
+	r, idx := newTestRenderer(nodes, edges)
+	flat, composites := r.composeResourceGroup(nodes, idx, 4000)
+	if len(composites) != 0 {
+		t.Fatalf("composites = %+v, want none: neither a dependency nor a NIC-contains-VM edge makes a VM wrapper", composites)
+	}
+	if len(flat) != 3 {
+		t.Errorf("flat = %+v, want all three resources independent (no badge from a dataflow edge)", flat)
+	}
+	if len(r.consumedEdgeIDs) != 0 {
+		t.Errorf("consumedEdgeIDs = %v, want none: every edge stays a drawn line", r.consumedEdgeIDs)
 	}
 }

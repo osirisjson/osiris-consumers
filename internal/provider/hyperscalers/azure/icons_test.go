@@ -100,8 +100,8 @@ func TestHiddenResourceTypes(t *testing.T) {
 	}
 }
 
-func TestStencilStyleForOSIRISType(t *testing.T) {
-	style, ok := stencilStyleForOSIRISType("osiris.azure.aks.nodepool")
+func TestStencilStyleForOSIRISJSONType(t *testing.T) {
+	style, ok := stencilStyleForOSIRISJSONType("osiris.azure.aks.nodepool")
 	if !ok {
 		t.Fatal("expected osiris.azure.aks.nodepool to have a stencil style")
 	}
@@ -111,16 +111,16 @@ func TestStencilStyleForOSIRISType(t *testing.T) {
 	if strings.Contains(style, "image=") {
 		t.Errorf("a stencil shape must never also carry an image= reference: %q", style)
 	}
-	if _, ok := stencilStyleForOSIRISType("compute.vm"); ok {
+	if _, ok := stencilStyleForOSIRISJSONType("compute.vm"); ok {
 		t.Error("compute.vm must not have a stencil style")
 	}
 }
 
-func TestIconForOSIRISType(t *testing.T) {
+func TestIconForOSIRISJSONType(t *testing.T) {
 	tests := []struct {
-		osirisType string
-		want       string
-		ok         bool
+		osirisjsonType string
+		want           string
+		ok             bool
 	}{
 		{"osiris.azure.keyvault", "security/Key_Vaults.svg", true},
 		{"compute.cluster", "compute/Kubernetes_Services.svg", true},
@@ -138,9 +138,9 @@ func TestIconForOSIRISType(t *testing.T) {
 		{"", "", false},
 	}
 	for _, tt := range tests {
-		got, ok := iconForOSIRISType(tt.osirisType)
+		got, ok := iconForOSIRISJSONType(tt.osirisjsonType)
 		if ok != tt.ok || got != tt.want {
-			t.Errorf("iconForOSIRISType(%q) = (%q, %v), want (%q, %v)", tt.osirisType, got, ok, tt.want, tt.ok)
+			t.Errorf("iconForOSIRISJSONType(%q) = (%q, %v), want (%q, %v)", tt.osirisjsonType, got, ok, tt.want, tt.ok)
 		}
 	}
 }

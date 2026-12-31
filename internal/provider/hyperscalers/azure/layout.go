@@ -312,17 +312,21 @@ var childContainerTypes = map[string]bool{
 // edge-confirmed composite containers:
 //
 //   - a VNet nests every subnet the document's own "contains" edge
-//     (subnet -> vnet) assigns it. A subnet stays visually empty inside
+//     (vnet -> subnet) assigns it. A subnet stays visually empty inside
 //     (the subnet can remain visually empty, with attachment edges
 //     terminating on its boundary" a resource that attaches to it is
 //     drawn where it actually lives, at the resource-group level, with
 //     an edge into the subnet's own boundary, not nested inside it).
-//   - a compute.vm or osiris.azure.sqlvm nests every network.interface
-//     a real document edge directly connects it to, in a small
-//     "Virtual Machine <name>" wrapper built only from that edge,
-//     never from naming or co-location: an OSIRIS JSON consumer must
-//     never infer or invent what doesn't exist in the JSON document.
-//   - a network.security.group with a real edge to a subnet or to a NIC
+//   - a compute.vm, osiris.azure.sqlvm or network.endpoint nests every
+//     network.interface its own real "contains" edge (owner -> nic)
+//     names, in a small "Virtual Machine <name>" or "Private Endpoint
+//     <name>" wrapper built only from that edge, never from naming or
+//     co-location: an OSIRIS JSON Consumer must never infer or invent
+//     what doesn't exist in the JSON document. The NIC keeps its own
+//     attachment edge to its subnet, so the wrapper is drawn as part of
+//     the network the NIC sits in.
+//   - a network.security.group with a real association edge
+//     (nsgAssociationTypes) to a subnet or to a NIC
 //     that ends up drawn (flat or inside a VM wrapper) becomes a small
 //     boundary badge at that specific endpoint's own bottom-left corner
 //     instead of its own icon one badge per real association, so an
@@ -345,7 +349,7 @@ func (r *TopologyRenderer) composeResourceGroup(members []topology.Node, idx *hi
 			vnets = append(vnets, n)
 		case n.Type == "network.subnet":
 			subnets = append(subnets, n)
-		case n.Type == "compute.vm" || n.Type == "osiris.azure.sqlvm":
+		case nicOwnerTitle[n.Type] != "":
 			vmLikes = append(vmLikes, n)
 		case n.Type == "network.interface":
 			nics = append(nics, n)
@@ -377,7 +381,7 @@ func (r *TopologyRenderer) composeResourceGroup(members []topology.Node, idx *hi
 			}
 			children = append(children, child)
 			consumedByChildContainer[child.ID] = true
-			r.markEdgeConsumed(parent.ID, child.ID)
+			r.markEdgeConsumed(parent.ID, child.ID, "contains")
 		}
 		if len(children) == 0 {
 			continue
@@ -402,7 +406,7 @@ func (r *TopologyRenderer) composeResourceGroup(members []topology.Node, idx *hi
 	var vmWrappers []placedGroup
 	for _, vm := range vmLikes {
 		var attached []topology.Node
-		for _, nbID := range r.neighborsOfType(vm.ID, "network.interface") {
+		for _, nbID := range r.containedChildren(vm.ID, "network.interface") {
 			nic, ok := idx.nodeByID[nbID]
 			if !ok || consumedNIC[nic.ID] {
 				continue
@@ -416,7 +420,7 @@ func (r *TopologyRenderer) composeResourceGroup(members []topology.Node, idx *hi
 			consumedNIC[nic.ID] = true
 		}
 		consumedVM[vm.ID] = true
-		vmWrappers = append(vmWrappers, r.placeVMWrapper(vm, attached, idx, nsgBadgeSeq))
+		vmWrappers = append(vmWrappers, r.placeNICWrapper(vm, attached, idx, nsgBadgeSeq))
 	}
 
 	vnetBoxes, consumedSubnet := r.composeVNets(vnets, subnets, idx, nsgBadgeSeq, wrapWidth)
@@ -503,10 +507,10 @@ func (r *TopologyRenderer) composeVNets(vnets, subnets []topology.Node, idx *hie
 			if consumedSubnet[s.ID] {
 				continue
 			}
-			if r.hasContainsEdge(s.ID, vnet.ID) {
+			if r.vnetContainsSubnet(vnet.ID, s.ID) {
 				ownSubnets = append(ownSubnets, s)
 				consumedSubnet[s.ID] = true
-				r.markEdgeConsumed(s.ID, vnet.ID)
+				r.markEdgeConsumed(s.ID, vnet.ID, "contains")
 			}
 		}
 		boxes = append(boxes, r.placeVNetContainer(vnet, ownSubnets, idx, nsgBadgeSeq, wrapWidth))
@@ -518,9 +522,9 @@ func (r *TopologyRenderer) composeVNets(vnets, subnets []topology.Node, idx *hie
 // same-tenant cross-subscription network.vpc/network.subnet resources
 // grouped under one subscription-style container instead of each
 // rendering as its own independent box in the ungrouped area.
-// subscriptionID is the raw GUID: the OSIRI JSON producer for Microsoft
-// Azure does not currently emit a friendly subscription name for one it
-// only knows about via properties.subscription_id.
+// subscriptionID is the raw GUID: the OSIRIS JSON Producer for
+// Microsoft Azure does not currently emit a friendly subscription name
+// for one it only knows about via properties.subscription_id.
 type crossSubscriptionBucket struct {
 	subscriptionID string
 	vnets, subnets []topology.Node
@@ -555,30 +559,48 @@ func (r *TopologyRenderer) placeCrossSubscriptionBucket(b crossSubscriptionBucke
 	return box, leftoverSubnets
 }
 
-// hasContainsEdge reports whether the document asserts a literal
-// "contains" connection from subnetID to vnetID the only signal this
-// package uses to nest a subnet inside a VNet, never inferred from
-// naming or a shared resource group.
-func (r *TopologyRenderer) hasContainsEdge(subnetID, vnetID string) bool {
-	for _, e := range r.model.Edges {
-		if e.Type == "contains" && e.Source == subnetID && e.Target == vnetID {
+// vnetContainsSubnet reports whether the document asserts a literal
+// "contains" connection between vnetID and subnetID, the only signal
+// this package uses to nest a subnet inside a VNet, never inferred from
+// naming or a shared resource group. The OSIRIS JSON specification
+// reads "contains" as "source contains target", so the VNet is the
+// source; the inverted subnet -> VNet edge an earlier OSIRIS JSON
+// Producer version emitted (before 0.6.0) is still accepted, since that
+// type pair has no other reading.
+func (r *TopologyRenderer) vnetContainsSubnet(vnetID, subnetID string) bool {
+	for _, i := range r.incidentEdges(subnetID) {
+		e := r.model.Edges[i]
+		if e.Type != "contains" {
+			continue
+		}
+		if (e.Source == vnetID && e.Target == subnetID) || (e.Source == subnetID && e.Target == vnetID) {
 			return true
 		}
 	}
 	return false
 }
 
-// markEdgeConsumed finds the edge directly connecting idA and idB
-// (either direction) and records its connection ID in
-// r.consumedEdgeIDs, so Render's generic edge-line loop skips it the
-// relationship is already shown structurally (a badge, or a wrapper).
-// A no-op when idB is empty (defensive: callers that have already
-// resolved a real neighbor never pass one).
-func (r *TopologyRenderer) markEdgeConsumed(idA, idB string) {
+// nsgAssociationTypes are the connection types this package draws as an
+// NSG boundary badge: the OSIRIS JSON Producer's own association type,
+// and the plain "network" type an earlier OSIRIS JSON Producer version
+// (before 0.6.0) used for the same subnet -> NSG association.
+var nsgAssociationTypes = []string{"osiris.azure.nsg.association", "network"}
+
+// markEdgeConsumed records every edge of one of connTypes directly
+// joining idA and idB (either direction) in r.consumedEdgeIDs, so
+// Render's generic edge-line loop skips it: the relationship is
+// already shown structurally (a badge, a wrapper, a nesting). An edge
+// of any other type between the same two resources is a different
+// relationship and stays drawn. A no-op when idB is empty.
+func (r *TopologyRenderer) markEdgeConsumed(idA, idB string, connTypes ...string) {
 	if idB == "" {
 		return
 	}
-	for _, e := range r.model.Edges {
+	for _, i := range r.incidentEdges(idA) {
+		e := r.model.Edges[i]
+		if !containsString(connTypes, e.Type) {
+			continue
+		}
 		if (e.Source == idA && e.Target == idB) || (e.Source == idB && e.Target == idA) {
 			r.consumedEdgeIDs[e.ID] = true
 		}
@@ -617,7 +639,7 @@ func (r *TopologyRenderer) placeChildContainer(parent topology.Node, children []
 // confirmed subnet still renders as an empty container at a reasonable
 // default size, never dropped.
 func (r *TopologyRenderer) placeVNetContainer(vnet topology.Node, subnets []topology.Node, idx *hierarchyIndex, nsgBadgeSeq map[string]int, wrapWidth int) placedGroup {
-	pg := placedGroup{id: idx.cellID[vnet.ID], value: r.nodeValue(vnet), groupType: "network.vpc"}
+	pg := placedGroup{id: idx.cellID[vnet.ID], value: r.vnetValue(vnet), groupType: "network.vpc"}
 	if len(subnets) == 0 {
 		pg.geom = rect{0, 0, 200, startSize + 2*rgContentPad}
 		return pg
@@ -642,16 +664,19 @@ func (r *TopologyRenderer) placeVNetContainer(vnet topology.Node, subnets []topo
 func (r *TopologyRenderer) placeSubnetContainer(subnet topology.Node, idx *hierarchyIndex, nsgBadgeSeq map[string]int) placedGroup {
 	pg := placedGroup{id: idx.cellID[subnet.ID], value: r.nodeValue(subnet), groupType: "network.subnet"}
 	pg.geom = rect{0, 0, subnetMinW, subnetMinH}
-	pg.members = r.subnetNSGBadges(idx, subnet.ID, pg.id, nsgBadgeSeq)
+	if line, ok := r.subnetRangeLine(subnet.ID, pg.id); ok {
+		pg.members = append(pg.members, line)
+	}
+	pg.members = append(pg.members, r.subnetNSGBadges(idx, subnet.ID, pg.id, nsgBadgeSeq)...)
 	return pg
 }
 
 // subnetNSGBadges returns one badge, nested inside subnetCellID itself
 // at its own bottom-left corner, for every network.security.group a
-// real document edge connects to subnetID.
+// real association edge (nsgAssociationTypes) connects to subnetID.
 func (r *TopologyRenderer) subnetNSGBadges(idx *hierarchyIndex, subnetID, subnetCellID string, nsgBadgeSeq map[string]int) []placedNode {
 	var badges []placedNode
-	for _, nbID := range r.neighborsOfType(subnetID, "network.security.group") {
+	for _, nbID := range r.associatedVia(subnetID, "network.security.group", nsgAssociationTypes...) {
 		nsg, ok := idx.nodeByID[nbID]
 		if !ok {
 			continue
@@ -664,7 +689,7 @@ func (r *TopologyRenderer) subnetNSGBadges(idx *hierarchyIndex, subnetID, subnet
 			geom:   rect{nsgBadgeX, subnetMinH - nsgBadgeH, nsgBadgeW, nsgBadgeH},
 			parent: subnetCellID,
 		})
-		r.markEdgeConsumed(subnetID, nsg.ID)
+		r.markEdgeConsumed(subnetID, nsg.ID, nsgAssociationTypes...)
 		nsgBadgeSeq[nsg.ID] = seq + 1
 	}
 	return badges
@@ -672,13 +697,13 @@ func (r *TopologyRenderer) subnetNSGBadges(idx *hierarchyIndex, subnetID, subnet
 
 // siblingNSGBadges returns one badge, a sibling of anchorID positioned
 // at anchorGeom's own bottom-left corner, for every
-// network.security.group a real document edge connects to anchorID
-// used for a NIC drawn inside a VM wrapper (there is no container to
+// network.security.group a real association edge (nsgAssociationTypes)
+// connects to anchorID, used for a NIC drawn inside a VM wrapper (there is no container to
 // nest a badge inside; the NIC is a plain icon, so the badge sits next
 // to it instead, in the same parent).
 func (r *TopologyRenderer) siblingNSGBadges(idx *hierarchyIndex, anchorID string, anchorGeom rect, parentCellID string, nsgBadgeSeq map[string]int) []placedNode {
 	var badges []placedNode
-	for _, nbID := range r.neighborsOfType(anchorID, "network.security.group") {
+	for _, nbID := range r.associatedVia(anchorID, "network.security.group", nsgAssociationTypes...) {
 		nsg, ok := idx.nodeByID[nbID]
 		if !ok {
 			continue
@@ -691,7 +716,7 @@ func (r *TopologyRenderer) siblingNSGBadges(idx *hierarchyIndex, anchorID string
 			geom:   rect{anchorGeom.x + nsgBadgeX, anchorGeom.y + anchorGeom.h - nsgBadgeH, nsgBadgeW, nsgBadgeH},
 			parent: parentCellID,
 		})
-		r.markEdgeConsumed(anchorID, nsg.ID)
+		r.markEdgeConsumed(anchorID, nsg.ID, nsgAssociationTypes...)
 		nsgBadgeSeq[nsg.ID] = seq + 1
 	}
 	return badges
@@ -708,12 +733,23 @@ func badgeCellID(base string, seq int) string {
 	return base + "-nsg" + strconv.Itoa(seq)
 }
 
-// placeVMWrapper nests vm and every NIC a real document edge connected
-// it with, left to right, inside a small "Virtual Machine <name>" box.
-func (r *TopologyRenderer) placeVMWrapper(vm topology.Node, nics []topology.Node, idx *hierarchyIndex, nsgBadgeSeq map[string]int) placedGroup {
+// nicOwnerTitle maps each resource type whose "contains" edges to its
+// network interfaces are drawn as a wrapper to the wrapper's title
+// prefix.
+var nicOwnerTitle = map[string]string{
+	"compute.vm":         "Virtual Machine",
+	"osiris.azure.sqlvm": "Virtual Machine",
+	"network.endpoint":   "Private Endpoint",
+}
+
+// placeNICWrapper nests vm (a virtual machine or a private endpoint)
+// and every NIC its own real "contains" edge names, left to right,
+// inside a small "Virtual Machine <name>" or "Private Endpoint <name>"
+// box.
+func (r *TopologyRenderer) placeNICWrapper(vm topology.Node, nics []topology.Node, idx *hierarchyIndex, nsgBadgeSeq map[string]int) placedGroup {
 	pg := placedGroup{
 		id:        "vmw-" + idx.cellID[vm.ID],
-		value:     vmWrapperLabel(vm.Label),
+		value:     nicWrapperLabel(nicOwnerTitle[vm.Type], vm.Label),
 		groupType: "azure.vmwrapper",
 	}
 	items := append([]topology.Node{vm}, nics...)
@@ -733,7 +769,7 @@ func (r *TopologyRenderer) placeVMWrapper(vm topology.Node, nics []topology.Node
 			// The VM<->NIC edge itself is now shown structurally (both
 			// drawn together in this same wrapper) never also drawn
 			// as a redundant line.
-			r.markEdgeConsumed(vm.ID, n.ID)
+			r.markEdgeConsumed(vm.ID, n.ID, "contains")
 		}
 		pg.members = append(pg.members, r.siblingNSGBadges(idx, n.ID, nodeGeom, pg.id, nsgBadgeSeq)...)
 		if h > maxH {

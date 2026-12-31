@@ -43,7 +43,15 @@ func loadFixture(t *testing.T, rel string) (*document.Document, *graph.Graph, *t
 	return doc, g, m
 }
 
-const azureFixture = "producer/hyperscaler/azure/azure.json"
+// The OSIRIS JSON Producer's own golden documents: hub and spoke
+// subscriptions, each exported on its own. hubFixture is in
+// expressroute_test.go.
+const (
+	azureFixture    = "osiris/hyperscalers/azure/hub-spoke/spoke/purpose/golden_audit.json"
+	azureDocFixture = "osiris/hyperscalers/azure/hub-spoke/spoke/purpose/golden_documentation.json"
+)
+
+var allFixtures = []string{azureFixture, azureDocFixture, hubFixture, hubDocFixture}
 
 func renderXML(t *testing.T, doc *document.Document, g *graph.Graph, m *topology.Topology, artifactTime time.Time) string {
 	t.Helper()
@@ -56,9 +64,10 @@ func renderXML(t *testing.T, doc *document.Document, g *graph.Graph, m *topology
 }
 
 func TestApplies(t *testing.T) {
-	_, g, _ := loadFixture(t, azureFixture)
-	if !Applies(g) {
-		t.Fatal("expected Azure fixture to trigger Applies")
+	for _, rel := range allFixtures {
+		if _, g, _ := loadFixture(t, rel); !Applies(g) {
+			t.Errorf("%s: expected the OSIRIS JSON Producer's golden document to trigger Applies", rel)
+		}
 	}
 }
 
@@ -90,10 +99,10 @@ func TestTitleShowsScopeNameAndGenericCounts(t *testing.T) {
 	doc, g, m := loadFixture(t, azureFixture)
 	out := renderXML(t, doc, g, m, fixedTime)
 	c := m.Counts()
-	if !strings.Contains(out, "00000000-0000-0000-0000-000000000000 - FACTORY-00-sub") {
+	if !strings.Contains(out, `value="&lt;b&gt;LAB-SPOKE-SUB&lt;/b&gt;`) {
 		t.Errorf("title does not show metadata.scope.name")
 	}
-	if !strings.Contains(out, "13 nodes, 7 edges, 4 groups") {
+	if !strings.Contains(out, "47 nodes, 46 edges, 7 groups") {
 		t.Errorf("title does not show the generic model's exact counts (got model counts %+v)", c)
 	}
 }
@@ -102,9 +111,9 @@ func TestFooterShowsDocumentMetadata(t *testing.T) {
 	doc, g, m := loadFixture(t, azureFixture)
 	out := renderXML(t, doc, g, m, fixedTime)
 	for _, want := range []string{
-		"Snapshot created on", "2026-09-16T00:00:00Z", // metadata.timestamp
-		"Snapshot scope", "documentation", // metadata.scope.purpose
-		"OSIRIS JSON for Microsoft Azure", "0.5.2", // metadata.generator.version
+		"Snapshot created on", "2026-01-01T00:00:00Z", // metadata.timestamp
+		"Snapshot scope", "audit", // metadata.scope.purpose
+		"OSIRIS JSON for Microsoft Azure", doc.Metadata.Generator.Version,
 		"This topology was created with OSIRIS JSON",
 	} {
 		if !strings.Contains(out, want) {
@@ -114,8 +123,11 @@ func TestFooterShowsDocumentMetadata(t *testing.T) {
 }
 
 func TestRenderKnownARMTypesGetAzureIcons(t *testing.T) {
-	doc, g, m := loadFixture(t, azureFixture)
-	out := renderXML(t, doc, g, m, fixedTime)
+	var out string
+	for _, rel := range []string{azureFixture, hubFixture} {
+		doc, g, m := loadFixture(t, rel)
+		out += renderXML(t, doc, g, m, fixedTime)
+	}
 	for _, want := range []string{
 		"img/lib/azure2/compute/Virtual_Machine.svg",
 		"img/lib/azure2/networking/Virtual_Networks.svg",
@@ -123,7 +135,9 @@ func TestRenderKnownARMTypesGetAzureIcons(t *testing.T) {
 		"img/lib/azure2/networking/Network_Security_Groups.svg",
 		"img/lib/azure2/networking/Public_IP_Addresses.svg",
 		"img/lib/azure2/networking/Load_Balancers.svg",
-		"img/lib/azure2/networking/Bastions.svg",
+		"img/lib/azure2/compute/VM_Scale_Sets.svg",
+		"img/lib/azure2/networking/ExpressRoute_Circuits.svg",
+		"img/lib/azure2/identity/Entra_Managed_Identities.svg",
 		"img/lib/azure2/networking/Network_Interfaces.svg",
 		"img/lib/azure2/storage/Storage_Accounts.svg",
 		"img/lib/azure2/databases/Azure_SQL_VM.svg",
@@ -159,10 +173,13 @@ func TestHiddenTypesNeverAppearAsMemberIcons(t *testing.T) {
 }
 
 func TestEmptyResourceGroupsRenderAsTitleOnlyBoxes(t *testing.T) {
-	doc, g, m := loadFixture(t, azureFixture)
-	out := renderXML(t, doc, g, m, fixedTime)
-	if !strings.Contains(out, `height="78"`) {
-		t.Errorf("expected at least one empty-resource-group box at the fixed collapsed height")
+	// No golden document has an empty resource group, so this uses the
+	// layout directly.
+	model := &topology.Topology{Groups: []topology.Group{{ID: "rg", Type: "logical.resourcegroup", Label: "RG-LAB-EMPTY"}}}
+	r := &TopologyRenderer{model: model}
+	boxes, _, _ := r.placeResourceGroupsArea([]string{"rg"}, buildHierarchyIndex(model), 800)
+	if len(boxes) != 1 || boxes[0].geom.h != emptyRGHeight || len(boxes[0].members) != 0 {
+		t.Errorf("empty resource group boxes = %+v, want one title-only box", boxes)
 	}
 }
 
@@ -193,28 +210,39 @@ func TestArrowsReflectDirectionField(t *testing.T) {
 }
 
 func TestEdgeClassificationLabelsAndStyles(t *testing.T) {
-	doc, g, m := loadFixture(t, azureFixture)
-	out := renderXML(t, doc, g, m, fixedTime)
-	// The arrowhead portion (endArrow/startArrow) now depends on each
-	// edge's own real "direction" field (TestArrowsReflectDirectionField
-	// covers that mapping directly), so this only pins the
-	// direction-independent rest of each classification's style: label,
-	// stroke color/width, and dash pattern.
-	for _, want := range []struct{ label, styleSuffix string }{
-		{"subnet attachment", "strokeColor=#6c8ebf;strokeWidth=1.7;fontSize=8;fontColor=#526b8e;labelBackgroundColor=#ffffff;dashed=1;dashPattern=3 4;"},
-		{"subnet attachment", "strokeColor=#666666;strokeWidth=1.6;fontSize=8;fontColor=#444444;labelBackgroundColor=#ffffff;"},
-		{"public IP association", ""},
-		{"frontend IP", ""},
-	} {
-		if !strings.Contains(out, `value="`+want.label+`"`) {
-			t.Errorf("expected edge labeled %q not found", want.label)
+	_, edges, cellOf, m := page(t, hubFixture)
+	// The arrowhead portion (endArrow/startArrow) depends on each
+	// edge's own "direction" field (TestArrowsReflectDirectionField), so
+	// this pins the direction-independent rest of each style.
+	styleOf := func(src, dst string) (label, style string) {
+		for _, e := range edges {
+			if e.Source == cellOf[src] && e.Target == cellOf[dst] {
+				return e.Value, e.Style
+			}
 		}
-		if want.styleSuffix != "" && !strings.Contains(out, want.styleSuffix) {
-			t.Errorf("expected edge style suffix %q not found", want.styleSuffix)
+		return "", ""
+	}
+	for _, want := range []struct{ src, dst, label, styleSuffix string }{
+		{"LAB-HUB-PE-AA01-nic", "LAB-SNET-PE", "subnet attachment", "strokeColor=#6c8ebf;strokeWidth=1.7;fontSize=8;fontColor=#526b8e;labelBackgroundColor=#ffffff;dashed=1;dashPattern=3 4;"},
+		{"LAB-HUB-ERGW", "GatewaySubnet", "subnet attachment", "strokeColor=#666666;strokeWidth=1.6;fontSize=8;fontColor=#444444;labelBackgroundColor=#ffffff;"},
+		{"LAB-HUB-ERGW", "LAB-HUB-ERGW-PIP", "public IP association", "strokeColor=#666666;"},
+		{"LAB-HUB-PLB", "LAB-HUB-PLB-PIP", "frontend IP", "strokeColor=#FF0000;"},
+	} {
+		label, style := styleOf(want.src, want.dst)
+		if label != want.label || !strings.Contains(style, want.styleSuffix) {
+			t.Errorf("%s -> %s = %q %q, want %q %q", want.src, want.dst, label, style, want.label, want.styleSuffix)
 		}
 	}
-	if strings.Contains(out, `value="contains"`) {
-		t.Errorf("a nested subnet's own \"contains\" edge to its VNet must be consumed by the nesting, not also drawn as a line: %s", out)
+	subnetCells := map[string]bool{}
+	for _, n := range m.Nodes {
+		if n.Type == "network.subnet" {
+			subnetCells[cellOf[n.Label]] = true
+		}
+	}
+	for _, e := range edges {
+		if e.Value == "contains" && (subnetCells[e.Source] || subnetCells[e.Target]) {
+			t.Errorf("a nested subnet's own \"contains\" edge must be consumed by the nesting, not also drawn: %+v", e)
+		}
 	}
 }
 
@@ -270,7 +298,7 @@ func TestEdgeTypeClassifyBGPAndPeeringStyles(t *testing.T) {
 	}
 }
 
-func TestIconPathForPrefersARMTypeOverrideOverOSIRISTypeDefault(t *testing.T) {
+func TestIconPathForPrefersARMTypeOverrideOverOSIRISJSONTypeDefault(t *testing.T) {
 	r := &TopologyRenderer{
 		armType: map[string]string{
 			"n1": "Microsoft.Compute/virtualMachineScaleSets",
@@ -282,15 +310,15 @@ func TestIconPathForPrefersARMTypeOverrideOverOSIRISTypeDefault(t *testing.T) {
 		t.Errorf("VMSS-backed compute.cluster = (%q,%v), want (compute/VM_Scale_Sets.svg,true)", path, ok)
 	}
 	if path, ok := r.iconPathFor(topology.Node{ID: "n2", Type: "compute.cluster"}); !ok || path != "compute/Kubernetes_Services.svg" {
-		t.Errorf("generic compute.cluster = (%q,%v), want (compute/Kubernetes_Services.svg,true) via the OSIRIS-type fallback", path, ok)
+		t.Errorf("generic compute.cluster = (%q,%v), want (compute/Kubernetes_Services.svg,true) via the OSIRIS JSON type fallback", path, ok)
 	}
 }
 
 func TestPropertyLabelLines(t *testing.T) {
 	tests := []struct {
-		osirisType string
-		props      string
-		want       string
+		osirisjsonType string
+		props          string
+		want           string
 	}{
 		{"network.interface", `{"private_ip":"192.0.2.4"}`, "<br>192.0.2.4"},
 		{"network.interface", `{}`, ""},
@@ -306,9 +334,9 @@ func TestPropertyLabelLines(t *testing.T) {
 		{"compute.vm", `{"private_ip":"192.0.2.4"}`, ""},
 	}
 	for _, tt := range tests {
-		got := propertyLabelLines(tt.osirisType, json.RawMessage(tt.props))
+		got := propertyLabelLines(tt.osirisjsonType, json.RawMessage(tt.props))
 		if got != tt.want {
-			t.Errorf("propertyLabelLines(%q, %q) = %q, want %q", tt.osirisType, tt.props, got, tt.want)
+			t.Errorf("propertyLabelLines(%q, %q) = %q, want %q", tt.osirisjsonType, tt.props, got, tt.want)
 		}
 	}
 }
