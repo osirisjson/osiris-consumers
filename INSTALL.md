@@ -6,18 +6,11 @@ install it with the Go toolchain following the procedure below.
 
 ## Prerequisites
 
-- [Go 1.25 or later](https://go.dev/dl/), as pinned in `go.mod` is installed.
-- [Node.js](https://nodejs.org/en/download/current) and
-  [@osirisjson/cli](https://www.npmjs.com/package/@osirisjson/cli), with
-  its `osirisjson` command on your `PATH`. The `report` and `topology`
-  commands obtain a canonical validation result for the exact input
-  bytes by running `osirisjson validate` before any analysis. Without
-  it they fail with exit code `2`.
+- [Go 1.25 or later](https://go.dev/dl/), as pinned in `go.mod`.
 
-```bash
-npm install -g @osirisjson/cli@0.1.0
-osirisjson --version
-```
+Nothing else is needed. The
+[OSIRIS JSON SDK](https://github.com/osirisjson/osiris-sdk) that
+validates every document is compiled into the binary.
 
 ## Install via Go
 
@@ -74,30 +67,32 @@ osirisjson-consumer version
 osirisjson-consumer help
 ```
 
-Render the Markdown inventory brief and the draw.io topology:
+Write every artifact into the current directory, validating the document
+only once:
 
 ```bash
-osirisjson-consumer report   osirisjson-document.json -o report.md
-osirisjson-consumer topology osirisjson-document.json -o topology.drawio
+osirisjson-consumer document.json
+# document.md, document.pdf, document.drawio,
+# and document.xlsx when the recognized vendor needs one
 ```
 
-Render the report as PDF instead (inferred from the `.pdf` extension, or
-set explicitly with `--output-format pdf`):
+Use another directory, or replace existing files:
 
 ```bash
-osirisjson-consumer report osirisjson-document.json -o report.pdf
+osirisjson-consumer document.json --out-dir out/ --force
 ```
 
-Or write every artifact at once, validating the document only once:
+Write one artifact only, chosen by the file extension (or by
+`--output-format markdown|pdf|drawio`):
 
 ```bash
-osirisjson-consumer report osirisjson-document.json --all --out-dir out/
-# out/document.md, out/document.pdf, out/document.drawio,
-# and out/document.xlsx when the recognized vendor needs one
+osirisjson-consumer document.json -o report.md
+osirisjson-consumer document.json -o report.pdf
+osirisjson-consumer document.json -o topology.drawio
 ```
 
-`INPUT` may be `-` to read standard input; `-o -` or omitting `-o`
-writes the artifact to standard output. Existing output files are
-refused unless `--force` is given. Exit codes: `0` success, `1`
-canonically invalid document, `2` usage, malformed input, output
-conflict, or I/O failure.
+The document may be `-` to read standard input; `-o -` writes the one
+artifact to standard output. Existing output files are
+refused unless `--force` is given. Exit codes: `0` success, `1` the
+document fails OSIRIS JSON validation, `2` usage, malformed input,
+output conflict, or I/O failure.
